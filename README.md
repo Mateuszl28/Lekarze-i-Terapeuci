@@ -1,60 +1,71 @@
-# Lekarze i Terapeuci — zakres wykonanych prac
+# Lekarze i Terapeuci
 
-Repozytorium zawiera **wyłącznie pliki zmienione i dodane** w tej iteracji,
-w oryginalnej strukturze katalogów. Nie jest to kompletny projekt — pozostała
-część kodu znajduje się w repozytoriach źródłowych.
+Platforma teleporad: konsultacje online, e-recepty, zwolnienia lekarskie
+oraz panel administracyjny z modułem partnerów i rozliczeń.
 
-## Zakres
+## Struktura
 
-### Panel administracyjny — nowe moduły
+```
+backend/    Node.js · Express · MongoDB (Mongoose)
+frontend/   Next.js (App Router) · React · Tailwind CSS
+```
 
-| Plik | Rola |
-|---|---|
-| `frontend/components/admin/AdminDashboard.tsx` | pulpit: 8 wskaźników operacyjnych i wykresy 30-dniowe |
-| `frontend/components/admin/AdminCompanies.tsx` | firmy i placówki: liczniki, kody rabatowe, notatki |
-| `frontend/components/admin/AdminActivity.tsx` | historia aktywności |
-| `backend/controllers/companyController.js` | lista firm z licznikami, karta firmy, notatki, historia |
-| `backend/controllers/dashboardController.js` | wskaźniki operacyjne i szeregi dzienne |
-| `backend/models/AuditLog.js`, `backend/services/auditService.js` | rejestr działań użytkowników |
-| `backend/routes/{companies,activity,dashboard}.js` | punkty końcowe |
+## Uruchomienie
 
-### Poprawki bezpieczeństwa
+### Backend
 
-Naprawiono 12 ustaleń audytu, w tym jedyne krytyczne.
+```bash
+cd backend
+npm install
+cp .env.example .env      # uzupełnić wartości
+npm start
+```
 
-| Nr | Ustalenie | Pliki |
-|---|---|---|
-| 1.1 | Obraz produkcyjny zakładał konto administratora ze znanym hasłem | `backend/Dockerfile`, `backend/start-demo.js`, `demo-deploy/docker-compose.yml` |
-| 1.2 | Blokada uruchomienia na bazie produkcyjnej była omijana | `backend/seed-demo.js` |
-| 1.3 | Brak wykluczeń przy budowaniu obrazu | `backend/.dockerignore`, `frontend/.dockerignore` |
-| 2.1 | Handlowiec widział nazwisko pacjenta wraz z rodzajem usługi | `backend/controllers/patientController.js` |
-| 2.2 | Status płatności dostępny bez uwierzytelnienia | `backend/controllers/paymentController.js`, `frontend/app/payment/success/page.tsx` |
-| 2.3 | Sesję płatności można było utworzyć dla cudzego zamówienia | `backend/controllers/patientController.js`, `frontend/app/payment/cancel/page.tsx` |
-| 2.4 | Brak wymagań co do siły hasła | `backend/utils/passwordPolicy.js`, `backend/controllers/authController.js` |
-| 2.5 | Treść wyjątków odsyłana do klienta | `backend/controllers/{auth,payment,doctor}Controller.js` |
-| 4.3 | System rejestrował zgodę RODO, której nie pobrano | `frontend/components/forms/*.tsx`, `backend/controllers/patientController.js` |
-| 4.4 | Rozbieżne cenniki (częściowo) | `frontend/app/consultation/page.tsx`, `frontend/app/add-medicine/[id]/payment/page.tsx` |
+Aplikacja nie wystartuje bez `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY`
+i `MONGODB_URI` — jest to zachowanie celowe, wymuszone w `config/secrets.js`.
 
-Dodatkowo: rola handlowca możliwa do nadania przez panel oraz rozszerzenie
-historii aktywności na kody rabatowe, lekarzy, statusy zgłoszeń i uprawnienia
-(`backend/controllers/authController.js`, `backend/routes/discount.js`,
-`backend/controllers/doctorController.js`).
+Sekrety generować poleceniem `openssl rand -hex 32`.
 
-## Dokumentacja
+### Frontend
 
-- `audyt/` — audyt bezpieczeństwa i stron: 36 ustaleń, 12 naprawionych,
-  24 otwarte wraz z opisem i zaleceniami
-- `raport/` — raport z postępu prac
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-## Stan weryfikacji
+Wymaga zmiennej `NEXT_PUBLIC_API_URL` wskazującej na adres backendu.
 
-- 73 istniejące testy integracyjne przechodzą — brak regresji
-- 88 sprawdzeń napisanych na potrzeby weryfikacji napraw, wszystkie przechodzą
-- kontrola typów warstwy prezentacji bez błędów
+### Środowisko deweloperskie bez zewnętrznej bazy
 
-## Uwaga wdrożeniowa
+```bash
+cd backend
+node dev-local.js --demo
+```
 
-Naprawy 2.2, 2.3 i 4.3 obejmują zarówno warstwę serwerową, jak i prezentacji.
-**Wdrożenie musi objąć oba projekty jednocześnie** — sam backend spowodowałby,
-że strony płatności przestaną wyświetlać status zamówienia, a formularze
-nie przejdą walidacji zgód.
+Uruchamia bazę w pamięci, generuje sekrety na czas sesji i wypełnia ją danymi
+przykładowymi.
+
+## Testy
+
+```bash
+cd backend
+npm test
+```
+
+## Uwagi wdrożeniowe
+
+- **Płatności.** Cennik jest wyliczany po stronie serwera (`services/pricing.js`);
+  kwota przesłana przez przeglądarkę jest ignorowana. Zaksięgowanie płatności
+  następuje wyłącznie na podstawie zdarzenia z bramki, z weryfikacją podpisu —
+  bez zmiennej `STRIPE_WEBHOOK_SECRET` żadne zamówienie nie zostanie oznaczone
+  jako opłacone.
+- **Dane pacjentów** są szyfrowane algorytmem AES-256-GCM. Zmiana
+  `ENCRYPTION_KEY` wymaga uruchomienia migracji `migrate-reencrypt.js` — bez niej
+  istniejące dane staną się nieczytelne.
+- **Role.** `administrator`, `sales` (handlowiec), `doctor`, `user`. Rola
+  handlowca ma celowo ograniczony zakres danych: bez numeru PESEL, telefonu
+  i informacji o rodzaju świadczenia.
+- **Obraz kontenera** startuje w trybie produkcyjnym (`index.js`). Wariant
+  demonstracyjny wymaga jawnego wskazania polecenia i działa wyłącznie na bazie
+  lokalnej lub o nazwie deklarującej przeznaczenie.

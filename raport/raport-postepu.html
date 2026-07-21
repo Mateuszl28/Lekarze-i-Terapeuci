@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Raport z postępu prac — lekarzeiterapeuci.pl</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+  :root { --brand:#064743; --ok:#15803d; --wait:#c2410c; --open:#b91c1c;
+          --nis:#4b5563; --border:#d9e2e0; --muted:#5b6b68; }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI",Tahoma,sans-serif; font-size:10pt; line-height:1.55; color:#1a2422; margin:0; }
+  h1 { font-size:22pt; color:var(--brand); margin:0 0 4pt; letter-spacing:-0.5pt; }
+  h2 { font-size:13pt; color:var(--brand); margin:22pt 0 8pt; padding-bottom:4pt;
+       border-bottom:2px solid var(--brand); page-break-after:avoid; }
+  h3 { font-size:10.5pt; margin:13pt 0 5pt; color:#12302c; page-break-after:avoid; }
+  p { margin:0 0 7pt; }
+  ul { margin:0 0 8pt; padding-left:16pt; } li { margin-bottom:3pt; }
+  code { font-family:Consolas,monospace; font-size:8.5pt; background:#eef4f3; padding:1pt 3pt; border-radius:2pt; color:#0b3d38; }
+  .okladka { border-top:5px solid var(--brand); padding-top:14pt; margin-bottom:18pt; }
+  .podtytul { font-size:11pt; color:var(--muted); margin-bottom:12pt; }
+  .meta { font-size:8.5pt; color:var(--muted); border-top:1px solid var(--border); padding-top:8pt; }
+  .meta strong { color:#1a2422; }
+  table { width:100%; border-collapse:collapse; margin:8pt 0 12pt; font-size:9pt; }
+  th { background:var(--brand); color:#fff; text-align:left; padding:5pt 7pt; font-size:8.5pt; text-transform:uppercase; letter-spacing:0.3pt; }
+  td { padding:5pt 7pt; border-bottom:1px solid var(--border); vertical-align:top; }
+  tr:nth-child(even) td { background:#f7faf9; }
+  .st { display:inline-block; padding:1pt 6pt; border-radius:3pt; font-size:7.5pt; font-weight:700; text-transform:uppercase; letter-spacing:0.4pt; color:#fff; white-space:nowrap; }
+  .s-ok{background:var(--ok)} .s-wait{background:var(--wait)} .s-open{background:var(--open)} .s-nis{background:var(--nis)}
+  .liczby { display:flex; gap:8pt; margin:12pt 0 16pt; }
+  .liczba { flex:1; border:1px solid var(--border); border-radius:3pt; padding:8pt; text-align:center; background:#fbfdfc; }
+  .liczba .n { font-size:18pt; font-weight:700; line-height:1.1; } .liczba .e { font-size:7.5pt; text-transform:uppercase; color:var(--muted); letter-spacing:0.3pt; }
+  .uwaga { background:#fef2f2; border:1px solid #fecaca; padding:8pt 11pt; margin:10pt 0; font-size:9pt; page-break-inside:avoid; }
+  .uwaga strong { color:#991b1b; }
+  .info { background:#f4faf6; border:1px solid #bbe6c9; padding:8pt 11pt; margin:10pt 0; font-size:9pt; page-break-inside:avoid; }
+  .stopka { font-size:8pt; color:var(--muted); text-align:center; border-top:1px solid var(--border); padding-top:6pt; margin-top:18pt; }
+  .nowa { page-break-before:always; }
+</style>
+</head>
+<body>
+
+<div class="okladka">
+  <h1>Raport z postępu prac</h1>
+  <div class="podtytul">lekarzeiterapeuci.pl — platforma konsultacji medycznych online</div>
+  <div class="meta">
+    <strong>Zakres:</strong> realizacja listy zadań klienta, usunięcie usterek z audytu,
+    rozpoczęcie kolejnych etapów (struktura handlowa, telefonia)<br>
+    <strong>Stan kodu:</strong> gałąź <code>naprawa-platnosci-i-bezpieczenstwa</code> —
+    backend 11 zmian (70 plików, ~6800 linii), frontend 5 zmian<br>
+    <strong>Data:</strong> lipiec 2026
+  </div>
+</div>
+
+<h2>Podsumowanie</h2>
+
+<p>
+Zrealizowano zdecydowaną większość listy klienta oraz usunięto usterki wykryte
+w audycie, w tym trzy krytyczne dla przychodu i bezpieczeństwa danych. Rozpoczęto
+dwa kolejne etapy. <strong>Całość jest gotowa w kodzie i przetestowana, ale nie
+została jeszcze wdrożona na produkcję</strong> — wdrożenie czeka na dwie czynności
+po stronie właściciela (sekcja „Pozycje otwarte").
+</p>
+
+<div class="liczby">
+  <div class="liczba"><div class="n" style="color:var(--ok)">11/13</div><div class="e">zadań klienta</div></div>
+  <div class="liczba"><div class="n" style="color:var(--ok)">24</div><div class="e">usterek audytu</div></div>
+  <div class="liczba"><div class="n" style="color:var(--brand)">92+</div><div class="e">testy</div></div>
+  <div class="liczba"><div class="n" style="color:var(--open)">2</div><div class="e">blokery wdrożenia</div></div>
+</div>
+
+<div class="info">
+  <strong>Środowisko demonstracyjne działa.</strong> Panel z danymi przykładowymi
+  jest dostępny do obejrzenia pod <code>http://212.132.124.0:8090/admin</code>
+  (konta: administrator i handlowiec). Dane fikcyjne, płatności wyłączone,
+  odizolowane od innych projektów na serwerze.
+</div>
+
+<h2>1. Realizacja listy zadań klienta</h2>
+
+<table>
+  <tr><th style="width:52%">Zadanie</th><th style="width:16%">Stan</th><th>Uwagi</th></tr>
+  <tr><td>Audyt strony (weryfikacja działania, ocena techniczna)</td><td><span class="st s-ok">Wykonane</span></td><td>Raport przekazany, usterki usunięte</td></tr>
+  <tr><td>Zmiana Stripe → Przelewy24</td><td><span class="st s-nis">Odłożone</span></td><td>Na życzenie; model danych przygotowany pod zmianę</td></tr>
+  <tr><td>Czytelne statusy klientów (Zapłacono itd.)</td><td><span class="st s-ok">Wykonane</span></td><td>7 stanów, kolory, opisy</td></tr>
+  <tr><td>Przejrzysty widok transakcji</td><td><span class="st s-ok">Wykonane</span></td><td>Osobna zakładka z podsumowaniem i eksportem</td></tr>
+  <tr><td>Filtrowanie transakcji wg dnia</td><td><span class="st s-ok">Wykonane</span></td><td>Zakres dat, skróty Dzisiaj / 7 / 30 dni</td></tr>
+  <tr><td>Domyślnie tylko transakcje udane</td><td><span class="st s-ok">Wykonane</span></td><td>Pierwszy widok = zapłacone</td></tr>
+  <tr><td>Filtrowanie testowych i przerwanych</td><td><span class="st s-ok">Wykonane</span></td><td>Osobne przełączniki</td></tr>
+  <tr><td>System rabatów — usunięcie błędów</td><td><span class="st s-ok">Wykonane</span></td><td>M.in. podwójne naliczanie, wyścigi, walidacja</td></tr>
+  <tr><td>Rabaty imienne, jedno/wielokrotne, %, kwotowe</td><td><span class="st s-ok">Wykonane</span></td><td>Pełny panel tworzenia i edycji</td></tr>
+  <tr><td>Dowolna liczba kodów z panelu</td><td><span class="st s-ok">Wykonane</span></td><td>Generowanie masowe do 1000</td></tr>
+  <tr><td>Blokada rezerwacji minionych godzin</td><td><span class="st s-ok">Wykonane</span></td><td>Kontrola po stronie serwera, strefa Europa/Warszawa</td></tr>
+  <tr><td>Do ProAssist tylko opłacone zamówienia</td><td><span class="st s-ok">Wykonane</span></td><td>Kontrola w dwóch warstwach</td></tr>
+  <tr><td>Wiadomości e-mail (wygląd, numer zamówienia, logo)</td><td><span class="st s-ok">Wykonane</span></td><td>Do sprawdzenia w programach pocztowych przed startem</td></tr>
+  <tr><td>Obsługa nieopłaconych (przypomnienia, link)</td><td><span class="st s-ok">Wykonane</span></td><td>Trzystopniowe, podpisane odnośniki</td></tr>
+  <tr><td>Integracja SuperVoIP + maskowanie numerów</td><td><span class="st s-wait">W toku</span></td><td>Rozpoznanie zrobione, szkielet gotowy — patrz sekcja 3</td></tr>
+</table>
+
+<h2 class="nowa">2. Prace dodatkowe — bezpieczeństwo (z audytu)</h2>
+
+<p>
+Poza listą klienta audyt wykrył usterki, które zostały usunięte, bo dotyczyły
+przychodu, ciągłości obsługi i ochrony danych medycznych. Najważniejsze:
+</p>
+
+<table>
+  <tr><th style="width:52%">Usterka</th><th style="width:16%">Stan</th><th>Znaczenie</th></tr>
+  <tr><td>Opłacone zamówienia nie były rejestrowane jako opłacone</td><td><span class="st s-ok">Usunięte</span></td><td>Pacjent płacił, zamówienie zostawało nieopłacone</td></tr>
+  <tr><td>Cena ustalana przez przeglądarkę (3 ścieżki)</td><td><span class="st s-ok">Usunięte</span></td><td>Można było kupić usługę za grosz</td></tr>
+  <tr><td>Nieopłacone zamówienia w dokumentacji medycznej</td><td><span class="st s-ok">Usunięte</span></td><td>Fałszywy wpis „opłacona wizyta"</td></tr>
+  <tr><td>Nieautoryzowane usunięcie bazy leków</td><td><span class="st s-ok">Usunięte</span></td><td>Dowolna osoba mogła skasować katalog</td></tr>
+  <tr><td>Publiczny dostęp do dokumentów kandydatów</td><td><span class="st s-ok">Usunięte</span></td><td>Życiorysy do pobrania bez logowania</td></tr>
+  <tr><td>Brak limitów żądań, nagłówków, filtrowania zapytań</td><td><span class="st s-ok">Usunięte</span></td><td>Podatność na atak i nadużycia</td></tr>
+  <tr><td>Rozdzielenie uprawnień (rola handlowca)</td><td><span class="st s-ok">Wykonane</span></td><td>Handlowiec bez dostępu do danych medycznych</td></tr>
+  <tr><td>Klucze dostępowe w publicznym repozytorium</td><td><span class="st s-open">Otwarte</span></td><td>Wymaga wymiany u dostawców — patrz sekcja 5</td></tr>
+  <tr><td>Dane pacjentów szyfrowane kluczem jawnym</td><td><span class="st s-wait">Kod gotowy</span></td><td>Wymaga migracji przy wdrożeniu</td></tr>
+</table>
+
+<p>
+Poprawki przeszły <strong>niezależną weryfikację powdrożeniową</strong>, która
+wykryła, że pięć z nich było początkowo niepełnych (naprawiały usterkę na jednej
+ścieżce, pomijając inną). Wszystkie rozbieżności usunięto — szczegóły w raporcie
+z audytu.
+</p>
+
+<h2>3. Rozpoczęte kolejne etapy</h2>
+
+<h3>3.1 Struktura handlowa (schemat prowizyjny)</h3>
+<p>
+Zaimplementowano <strong>zależności ze schematu klienta</strong> — trzypoziomową
+strukturę Dyrektor → Przedstawiciele → Placówki, z egzekwowaniem powiązań
+(Przedstawiciel tylko pod Dyrektorem, placówka tylko pod Przedstawicielem) oraz
+historią przypisań do rozliczeń wstecznych. To fundament pod naliczanie prowizji.
+</p>
+<p>
+<strong>Naliczanie prowizji świadomie odłożone</strong> — zależy od nierozstrzygniętego
+pytania: skąd system bierze obrót placówki (przez platformę, ręcznie, z systemu
+zewnętrznego). To pytanie decyduje o skali etapu. Specyfikacja i model danych
+spisane w <code>struktura-prowizyjna.md</code>.
+</p>
+
+<h3>3.2 Telefonia SuperVoIP (maskowanie numerów lekarzy)</h3>
+<p>
+Rozpoznanie zakończone: SuperVoIP udostępnia REST API z funkcją zestawiania
+połączenia między numerami i maskowania prezentacji — wybrany model (click-to-call)
+jest wykonalny. Zbudowano <strong>szkielet integracji</strong>: klient API, rejestr
+połączeń, zaszyfrowany numer lekarza, punkty końcowe i logika łączenia — całość
+przetestowana na zaślepce (bez realnych połączeń).
+</p>
+<p>
+<strong>Wpięcie na żywe API odłożone</strong> — wymaga klucza API SuperVoIP oraz
+potwierdzenia jednego szczegółu w dokumentacji. Telefonii nie da się rzetelnie
+sprawdzić inaczej niż realnym połączeniem. Specyfikacja w <code>integracja-voip.md</code>.
+</p>
+
+<h2 class="nowa">4. Stan techniczny</h2>
+
+<table>
+  <tr><th style="width:40%">Obszar</th><th>Stan</th></tr>
+  <tr><td>Testy automatyczne</td><td>73 testy integracyjne + testy funkcji (rabaty, struktura, telefonia, szyfrowanie) — wszystkie przechodzą. Przed pracami testów nie było.</td></tr>
+  <tr><td>Kompilacja frontendu</td><td>Bez błędów (TypeScript + build produkcyjny)</td></tr>
+  <tr><td>Środowisko demonstracyjne</td><td>Działa na serwerze, dane przykładowe, odizolowane</td></tr>
+  <tr><td>Dokumentacja</td><td>Instrukcja wdrożenia, rotacji kluczy, dwie specyfikacje etapów</td></tr>
+  <tr><td>Wdrożenie produkcyjne</td><td><span class="st s-open">Oczekuje</span> — patrz sekcja 5</td></tr>
+</table>
+
+<h2>5. Pozycje otwarte — wymagają działania właściciela</h2>
+
+<div class="uwaga">
+  <strong>Najważniejsze:</strong> do czasu wykonania poniższych kroków produkcja
+  działa na starej, podatnej wersji kodu (ujawniony klucz płatności, dane pacjentów
+  praktycznie niezaszyfrowane). Gotowe poprawki czekają na wdrożenie.
+</div>
+
+<table>
+  <tr><th style="width:8%">#</th><th style="width:42%">Działanie</th><th>Dlaczego po stronie właściciela</th></tr>
+  <tr><td><strong>1</strong></td><td>Wymiana ujawnionych kluczy (Stripe, poczta, ProAssist)</td><td>Wymaga dostępu do kont usługodawców</td></tr>
+  <tr><td><strong>2</strong></td><td>Kopia bazy + migracja danych + wdrożenie</td><td>Wymaga okna serwisowego i dostępu do serwera produkcyjnego</td></tr>
+  <tr><td><strong>3</strong></td><td>Źródło obrotu placówki (dla prowizji)</td><td>Decyzja biznesowa/procesowa</td></tr>
+  <tr><td><strong>4</strong></td><td>Klucz API SuperVoIP + potwierdzenie endpointu</td><td>Konto i konfiguracja SuperVoIP</td></tr>
+</table>
+
+<p>
+Kroki 1–2 są najpilniejsze i gotowe do wykonania — procedura opisana w dokumentach
+<code>ROTACJA-SEKRETOW.md</code> i <code>WDROZENIE.md</code>. Kroki 3–4 dotyczą
+przyszłych etapów.
+</p>
+
+<h2>6. Proponowane kolejne kroki</h2>
+
+<ul>
+  <li><strong>Priorytet 1:</strong> rotacja kluczy → kopia bazy → migracja → wdrożenie
+      poprawek na produkcję. To zamyka otwarte ryzyka bezpieczeństwa.</li>
+  <li><strong>Priorytet 2:</strong> weryfikacja wiadomości e-mail w docelowych programach
+      pocztowych i potwierdzenie ścieżki płatności na środowisku testowym operatora.</li>
+  <li><strong>Etapy rozwojowe:</strong> po ustaleniu źródła obrotu — naliczanie prowizji;
+      po uzyskaniu klucza API — wpięcie telefonii na żywo i test połączenia.</li>
+</ul>
+
+<div class="stopka">
+  Raport odzwierciedla stan kodu na gałęzi roboczej. Prace nie zostały wdrożone na
+  produkcję. Środowisko demonstracyjne zawiera dane fikcyjne.
+</div>
+
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules
+.env
+.env.*
+!.env.example
+
+# Zyciorysy kandydatow - dane osobowe, nie moga trafic do repozytorium.
+# Katalog celowo poza "uploads", ktory jest serwowany statycznie.
+private-uploads/
+
+# Pliki tymczasowe
+*.b64

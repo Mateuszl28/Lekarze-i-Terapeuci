@@ -1,0 +1,22 @@
+# Zmienne srodowiskowe - nigdy w repozytorium
+.env
+.env.*
+!.env.example
+
+# Zaleznosci i wyniki budowania
+node_modules/
+.next/
+tsconfig.tsbuildinfo
+npm-debug.log*
+
+# Dane osobowe - zalaczniki pacjentow i zyciorysy kandydatow
+backend/uploads/
+backend/private-uploads/
+
+# Artefakty deweloperskie
+backend/rendered-emails/
+*.b64
+
+# Narzedzia
+.vscode/
+.DS_Store
