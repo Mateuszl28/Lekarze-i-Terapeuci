@@ -1,0 +1,61 @@
+# Co NIE trafia do obrazu kontenera.
+#
+# Docker NIE czyta .gitignore - to osobny mechanizm. Bez tego pliku instrukcja
+# `COPY . .` w Dockerfile kopiuje caly katalog roboczy, wraz z plikami, ktore
+# nigdy nie powinny znalezc sie w warstwie obrazu.
+
+# ---------------------------------------------------------------------------
+# SEKRETY - glowny powod istnienia tego pliku
+# ---------------------------------------------------------------------------
+# Plik .env obecny na stacji roboczej zostalby utrwalony w warstwie obrazu,
+# skad da sie go odczytac takze po usunieciu z kolejnej warstwy. Dotyczy to
+# rowniez sytuacji, gdy plik nie znajduje sie w repozytorium.
+.env
+.env.*
+
+# ---------------------------------------------------------------------------
+# DANE OSOBOWE
+# ---------------------------------------------------------------------------
+# Zyciorysy kandydatow i zalaczniki pacjentow. Katalogi powstaja przy starcie
+# kontenera i zapelniaja sie w czasie pracy - ich zawartosc nie moze byc
+# czescia obrazu, ktory bywa przechowywany w rejestrze i kopiowany.
+private-uploads/
+uploads/
+
+# ---------------------------------------------------------------------------
+# ZALEZNOSCI
+# ---------------------------------------------------------------------------
+# Instalowane w obrazie przez `npm ci`. Bez tego wpisu `COPY . .` wykonywane
+# PO instalacji nadpisuje swiezo zainstalowane moduly kopia ze stacji roboczej -
+# a ta bywa zbudowana pod inny system operacyjny, wiec moduly natywne przestaja
+# dzialac. To nie tylko kwestia rozmiaru obrazu.
+node_modules/
+npm-debug.log*
+
+# ---------------------------------------------------------------------------
+# HISTORIA REPOZYTORIUM
+# ---------------------------------------------------------------------------
+# Historia zawiera plik .env sprzed rotacji sekretow (patrz WDROZENIE.md, pkt 0).
+# Skopiowanie katalogu .git do obrazu udostepnia te wartosci ponownie.
+.git/
+.gitignore
+
+# ---------------------------------------------------------------------------
+# DOKUMENTACJA I ARTEFAKTY DEWELOPERSKIE
+# ---------------------------------------------------------------------------
+# Dokumenty wdrozeniowe opisuja przebieg rotacji sekretow i zakres ujawnienia -
+# nie ma powodu, by jechaly razem z aplikacja.
+*.md
+rendered-emails/
+*.b64
+
+# Testy - niepotrzebne w obrazie produkcyjnym.
+# UWAGA: celowo NIE wykluczamy seed-demo.js, start-demo.js, dev-local.js,
+# create-user.js ani skryptow migrate-*.js - sa uruchamiane przy wdrozeniu
+# albo wskazywane przez instrukcje CMD.
+test-*.js
+e2e-test.js
+
+# Pliki budowania samego obrazu
+Dockerfile
+.dockerignore

@@ -1,0 +1,130 @@
+const mongoose = require('mongoose');
+
+// Pojedyncze wykorzystanie kodu. Trzymamy historie, zeby dalo sie odpowiedziec
+// na pytanie "kto i kiedy uzyl tego kodu" - wczesniej istnial tylko licznik.
+const redemptionSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  email: { type: String, default: null },
+  submission: { type: mongoose.Schema.Types.ObjectId, ref: 'PatientSubmission', default: null },
+  amountOff: { type: Number, default: 0 },
+  redeemedAt: { type: Date, default: Date.now }
+}, { _id: false });
+
+const discountCodeSchema = new mongoose.Schema({
+  code: {
+    type: String,
+    required: true,
+    unique: true,
+    uppercase: true,
+    trim: true,
+  },
+  type: {
+    type: String,
+    enum: ['percentage', 'amount'],
+    required: true,
+  },
+  // Dla 'percentage' - wartosc procentowa 1-100.
+  // Dla 'amount'    - kwota w GROSZACH (wczesniej zlotowki, co przy wartosciach
+  //                   ulamkowych dawalo nieparzyste grosze i odrzucenie przez bramke).
+  value: {
+    type: Number,
+    required: true,
+    min: 0,
+    validate: {
+      validator: function (v) {
+        if (this.type === 'percentage') return v > 0 && v <= 100;
+        return Number.isInteger(v) && v > 0;
+      },
+      message: props =>
+        `Nieprawidłowa wartość rabatu: ${props.value}. ` +
+        `Dla rabatu procentowego dozwolony zakres to 1-100, dla kwotowego - dodatnia liczba groszy.`
+    }
+  },
+
+  // Rabat przypisany do konkretnej osoby. Puste = kod otwarty dla wszystkich.
+  assignedToUser: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+    index: true
+  },
+  assignedToEmail: {
+    type: String,
+    default: null,
+    lowercase: true,
+    trim: true,
+    index: true
+  },
+
+  // single         - kod dziala raz, globalnie
+  // multi          - kod wielokrotnego uzytku (do maxUses albo bez limitu)
+  // per_user_single - kazdy uzytkownik moze uzyc raz
+  usageType: {
+    type: String,
+    enum: ['single', 'multi', 'per_user_single'],
+    default: 'multi'
+  },
+
+  usageCount: {
+    type: Number,
+    default: 0,
+  },
+  // null = bez limitu. Uwaga: wszedzie uzywamy `?? null`, nie `|| null`,
+  // bo 0 jest wartoscia falsy i wczesniej zamienialo limit na "bez limitu".
+  maxUses: {
+    type: Number,
+    default: null,
+  },
+
+  validFrom: {
+    type: Date,
+    default: Date.now
+  },
+  validUntil: {
+    type: Date,
+    default: null
+  },
+
+  // Gorny limit rabatu kwotowego wynikajacego z procentu - zabezpiecza przed
+  // przypadkowym rozdaniem duzych upustow na drogich uslugach.
+  maxDiscountAmount: {
+    type: Number,
+    default: null
+  },
+  minOrderAmount: {
+    type: Number,
+    default: 0
+  },
+
+  redemptions: [redemptionSchema],
+
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+
+  // Firma (placowka), dla ktorej wydano kod. To jedyne powiazanie zamowienia
+  // z partnerem: PatientSubmission zapisuje uzyty `discountCode`, wiec przez
+  // kod liczymy obrot i liczbe konsultacji na firme - bez zmiany modelu zgloszen.
+  placowka: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Placowka',
+    default: null,
+    index: true
+  },
+
+  isActive: {
+    type: Boolean,
+    default: true,
+  }
+}, {
+  timestamps: true
+});
+
+// `unique: true` na polu `code` tworzy juz indeks - osobny index({code:1}) byl duplikatem.
+discountCodeSchema.index({ assignedToUser: 1, code: 1 });
+
+const DiscountCode = mongoose.model('DiscountCode', discountCodeSchema);
+
+module.exports = DiscountCode;

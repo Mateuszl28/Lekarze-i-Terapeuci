@@ -1,0 +1,80 @@
+# Srodowisko demonstracyjne "Lekarze i Terapeuci".
+#
+# W pelni izolowane od innych projektow na serwerze:
+#  - wlasna siec dockerowa (lekarze_demo_net),
+#  - wlasny wolumen na baze (lekarze_demo_db), nie ruszamy zadnej istniejacej,
+#  - porty brane ze zmiennych PORT_FRONT / PORT_API - ustala je skrypt wdrozeniowy,
+#    po sprawdzeniu, ktore sa naprawde wolne NA SERWERZE.
+#
+# Dane sa fikcyjne (seed-demo.js). To nie jest srodowisko produkcyjne:
+# klucze sa jednorazowe, generowane przy wdrozeniu, platnosci wylaczone.
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: lekarze_demo_mongo
+    restart: unless-stopped
+    volumes:
+      - lekarze_demo_db:/data/db
+    networks:
+      - lekarze_demo_net
+    # Baza NIE jest wystawiana na zewnatrz - dostepna tylko w sieci dockerowej.
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: lekarze_demo_api
+    restart: unless-stopped
+    # Wariant demonstracyjny wybierany JAWNIE. Obraz domyslnie startuje w trybie
+    # produkcyjnym (index.js) - inaczej kazde wdrozenie z tego samego Dockerfile
+    # zakladaloby konta testowe, w tym konto administratora.
+    command: ["node", "start-demo.js"]
+    environment:
+      NODE_ENV: production
+      # Demo dziala po HTTP (bez TLS), wiec ciasteczko sesji nie moze miec flagi
+      # secure - inaczej przegladarka go nie odesle i panel nie utrzyma logowania.
+      # Produkcja stoi za HTTPS i tej zmiennej nie ustawia (secure zostaje wlaczone).
+      COOKIE_SECURE: "false"
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/lekarze_demo
+      # Sekrety jednorazowe, wstrzykiwane przez skrypt wdrozeniowy. Wartosci demo,
+      # nie produkcyjne - platnosci i tak sa wylaczone (brak kluczy Stripe).
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      PAYMENT_LINK_SECRET: ${PAYMENT_LINK_SECRET}
+      FRONTEND_URL: http://212.132.124.0:${PORT_FRONT}
+      PUBLIC_API_URL: http://212.132.124.0:${PORT_API}
+      SEED_DEMO: "true"
+    ports:
+      - "${PORT_API}:4000"
+    depends_on:
+      - mongo
+    networks:
+      - lekarze_demo_net
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://212.132.124.0:${PORT_API}
+    container_name: lekarze_demo_web
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: http://212.132.124.0:${PORT_API}
+    ports:
+      - "${PORT_FRONT}:3000"
+    depends_on:
+      - api
+    networks:
+      - lekarze_demo_net
+
+volumes:
+  lekarze_demo_db:
+    name: lekarze_demo_db
+
+networks:
+  lekarze_demo_net:
+    name: lekarze_demo_net

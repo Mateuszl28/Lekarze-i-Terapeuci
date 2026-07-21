@@ -1,0 +1,312 @@
+const express = require('express');
+const { auth, optionalAuth, isAdministrator, isSalesOrAdmin } = require('../middlewares/authMiddleware');
+const DiscountCode = require('../models/DiscountCode');
+const { logActivity, policzZmiany } = require('../services/auditService');
+
+const router = express.Router();
+
+// Pola kodu rabatowego, ktorych zmiany trafiaja do historii aktywnosci.
+// Bialalista - `redemptions` i `usageCount` sa pomijane celowo: to dane
+// narastajace, ktore zasmiecalyby log przy kazdym uzyciu kodu.
+const POLA_KODU = ['code', 'type', 'value', 'usageType', 'maxUses', 'validFrom',
+  'validUntil', 'maxDiscountAmount', 'minOrderAmount', 'isActive',
+  'assignedToUser', 'assignedToEmail', 'placowka'];
+
+router.get('/', auth, isSalesOrAdmin, async (req, res) => {
+  try {
+    const discounts = await DiscountCode.find().sort({ createdAt: -1 });
+    res.json({ success: true, data: discounts });
+  } catch (error) {
+    console.error('Error fetching discounts:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+/**
+ * Skladanie dokumentu rabatu ze wspolnych pol.
+ *
+ * Uwaga na `?? null` zamiast `|| null` przy maxUses - zero jest wartoscia falsy,
+ * wiec poprzednia wersja zamieniala limit "0 uzyc" na "bez limitu".
+ *
+ * Rabaty kwotowe przyjmujemy z panelu w zlotowkach (tak mysli handlowiec),
+ * a przechowujemy w groszach, zeby uniknac arytmetyki zmiennoprzecinkowej.
+ */
+async function buildDiscountPayload(body, adminId) {
+  const {
+    code, type, value, maxUses, isActive,
+    usageType, assignedToEmail, validFrom, validUntil,
+    maxDiscountAmount, minOrderAmount
+  } = body;
+
+  const payload = {
+    type,
+    value: type === 'amount' ? Math.round(Number(value) * 100) : Number(value),
+    maxUses: maxUses === '' || maxUses === undefined ? null : (maxUses ?? null),
+    isActive: isActive !== undefined ? isActive : true,
+    usageType: usageType || 'multi',
+    createdBy: adminId || null,
+  };
+
+  if (code) payload.code = String(code).toUpperCase().trim();
+
+  // Rabat imienny. Jesli podany adres nalezy do istniejacego konta, wiazemy kod
+  // takze z tym kontem - dzieki temu dziala niezaleznie od adresu podanego w formularzu.
+  if (assignedToEmail) {
+    const email = String(assignedToEmail).toLowerCase().trim();
+    payload.assignedToEmail = email;
+    const User = require('../models/User');
+    const user = await User.findOne({ email });
+    payload.assignedToUser = user ? user._id : null;
+  } else {
+    payload.assignedToEmail = null;
+    payload.assignedToUser = null;
+  }
+
+  if (validFrom) payload.validFrom = new Date(validFrom);
+  if (validUntil) payload.validUntil = new Date(validUntil);
+  else if (validUntil === '') payload.validUntil = null;
+
+  payload.maxDiscountAmount = maxDiscountAmount ? Math.round(Number(maxDiscountAmount) * 100) : null;
+  payload.minOrderAmount = minOrderAmount ? Math.round(Number(minOrderAmount) * 100) : 0;
+
+  return payload;
+}
+
+router.post('/', auth, isSalesOrAdmin, async (req, res) => {
+  try {
+    const { code, type, value } = req.body;
+
+    if (!code || !type || value === undefined || value === '') {
+      return res.status(400).json({ success: false, message: 'Kod, typ i wartość są wymagane.' });
+    }
+
+    const payload = await buildDiscountPayload(req.body, req.user?.id);
+    const discount = new DiscountCode(payload);
+    await discount.save();
+
+    logActivity({
+      req, action: 'create', entityType: 'DiscountCode',
+      entityId: discount._id, entityLabel: discount.code,
+      changes: POLA_KODU
+        .filter(p => discount[p] !== undefined && discount[p] !== null)
+        .map(p => ({ field: p, from: null, to: String(discount[p]) }))
+    });
+
+    res.status(201).json({ success: true, data: discount });
+  } catch (error) {
+    // Duplikat kodu wychodzi jako blad unikalnosci indeksu - wczesniej wpadal
+    // do ogolnego catch i wracal jako 500 zamiast czytelnego komunikatu.
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'Kod o tej nazwie już istnieje.' });
+    }
+    if (error.name === 'ValidationError') {
+      const first = Object.values(error.errors)[0];
+      return res.status(400).json({ success: false, message: first?.message || 'Nieprawidłowe dane rabatu.' });
+    }
+    console.error('Error creating discount:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+router.post('/bulk', auth, isSalesOrAdmin, async (req, res) => {
+  try {
+    const { prefix, count, type, value } = req.body;
+    const n = parseInt(count, 10);
+
+    if (!n || n < 1 || n > 1000) {
+      return res.status(400).json({ success: false, message: 'Liczba kodów musi mieścić się w zakresie 1-1000.' });
+    }
+    if (!type || value === undefined || value === '') {
+      return res.status(400).json({ success: false, message: 'Typ i wartość rabatu są wymagane.' });
+    }
+
+    const base = await buildDiscountPayload(req.body, req.user?.id);
+    // Kody masowe sa z zalozenia anonimowe - przypisanie imienne nie ma tu sensu.
+    delete base.code;
+    base.assignedToEmail = null;
+    base.assignedToUser = null;
+
+    const safePrefix = (prefix || 'KOD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'KOD';
+
+    // Losowosc z crypto, nie z Math.random(). Kody rabatowe maja wartosc pieniezna,
+    // a Math.random() jest przewidywalny - dalo sie zgadywac kolejne kody.
+    // Alfabet bez znakow mylacych sie przy przepisywaniu (0/O, 1/I/L).
+    const crypto = require('crypto');
+    const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const randomCode = (len = 8) => {
+      const bytes = crypto.randomBytes(len);
+      let out = '';
+      for (let i = 0; i < len; i++) out += ALPHABET[bytes[i] % ALPHABET.length];
+      return out;
+    };
+
+    const candidates = new Set();
+    // Generujemy z zapasem, bo czesc kodow moze kolidowac z juz istniejacymi.
+    let guard = 0;
+    while (candidates.size < n && guard < n * 20) {
+      candidates.add(`${safePrefix}-${randomCode()}`);
+      guard++;
+    }
+
+    // Jedno zapytanie zamiast findOne w petli (wczesniej N zapytan do bazy na N kodow).
+    const existing = await DiscountCode.find({ code: { $in: [...candidates] } }, { code: 1 }).lean();
+    const taken = new Set(existing.map(e => e.code));
+    const fresh = [...candidates].filter(c => !taken.has(c)).slice(0, n);
+
+    if (fresh.length === 0) {
+      return res.status(500).json({ success: false, message: 'Nie udało się wygenerować unikalnych kodów.' });
+    }
+
+    const inserted = await DiscountCode.insertMany(
+      fresh.map(code => ({ ...base, code })),
+      { ordered: false }
+    );
+
+    // Jesli wygenerowano mniej niz zamowiono, mowimy o tym wprost - wczesniej
+    // roznica byla przemilczana i panel pokazywal po prostu krotsza liste.
+    const message = inserted.length < n
+      ? `Wygenerowano ${inserted.length} z ${n} kodów (pozostałe kolidowały z istniejącymi).`
+      : `Wygenerowano ${inserted.length} kodów.`;
+
+    res.status(201).json({ success: true, data: inserted, message });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      const first = Object.values(error.errors)[0];
+      return res.status(400).json({ success: false, message: first?.message || 'Nieprawidłowe dane rabatu.' });
+    }
+    console.error('Error creating bulk discounts:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
+  try {
+    const existing = await DiscountCode.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Nie znaleziono kodu rabatowego.' });
+    }
+
+    // Szybkie przelaczenie aktywnosci bez przesylania calego formularza.
+    if (Object.keys(req.body).length === 1 && req.body.isActive !== undefined) {
+      const bylo = existing.isActive;
+      existing.isActive = req.body.isActive;
+      await existing.save();
+
+      if (bylo !== existing.isActive) {
+        logActivity({
+          req, action: 'update', entityType: 'DiscountCode',
+          entityId: existing._id, entityLabel: existing.code,
+          changes: [{ field: 'isActive', from: String(bylo), to: String(existing.isActive) }]
+        });
+      }
+      return res.json({ success: true, data: existing });
+    }
+
+    const przed = existing.toObject();
+
+    // Typ rabatu wplywa na interpretacje `value` (procent vs grosze), wiec
+    // przy przeliczaniu bierzemy typ docelowy, a nie ten zapisany wczesniej.
+    const payload = await buildDiscountPayload(
+      { ...req.body, type: req.body.type || existing.type },
+      existing.createdBy
+    );
+
+    // Licznika uzyc i historii wykorzystan nie nadpisujemy - to dane historyczne.
+    delete payload.createdBy;
+
+    Object.assign(existing, payload);
+    await existing.save();
+
+    const zmiany = policzZmiany(przed, existing.toObject(), POLA_KODU);
+    if (zmiany.length) {
+      logActivity({
+        req, action: 'update', entityType: 'DiscountCode',
+        entityId: existing._id, entityLabel: existing.code, changes: zmiany
+      });
+    }
+
+    res.json({ success: true, data: existing });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'Kod o tej nazwie już istnieje.' });
+    }
+    if (error.name === 'ValidationError') {
+      const first = Object.values(error.errors)[0];
+      return res.status(400).json({ success: false, message: first?.message || 'Nieprawidłowe dane rabatu.' });
+    }
+    console.error('Error updating discount:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+router.delete('/:id', auth, isAdministrator, async (req, res) => {
+  try {
+    const discount = await DiscountCode.findById(req.params.id);
+    if (!discount) {
+      return res.status(404).json({ success: false, message: 'Nie znaleziono kodu rabatowego.' });
+    }
+
+    // Kod, ktory byl uzyty, jest czescia historii rozliczen - usuniecie go zerwaloby
+    // powiazanie z zamowieniami, w ktorych wystapil. W takim wypadku dezaktywujemy.
+    if (discount.usageCount > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `Ten kod został już wykorzystany (${discount.usageCount} raz(y)), więc nie można go usunąć. Dezaktywuj go, aby przestał działać.`
+      });
+    }
+
+    await discount.deleteOne();
+
+    logActivity({
+      req, action: 'delete', entityType: 'DiscountCode',
+      entityId: discount._id, entityLabel: discount.code,
+      changes: [{ field: 'code', from: discount.code, to: null }]
+    });
+
+    res.json({ success: true, message: 'Kod rabatowy został usunięty.' });
+  } catch (error) {
+    console.error('Error deleting discount:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Walidacja kodu przed zlozeniem zamowienia.
+//
+// Zwraca kwoty wyliczone przez serwer, zeby formularz nie liczyl rabatu samodzielnie.
+// Wczesniej front liczyl cene po swojemu i wysylal ja razem z kodem, a backend
+// odejmowal rabat drugi raz - kod 50% dawal w efekcie 75% upustu.
+router.get('/validate/:code', optionalAuth, async (req, res) => {
+  try {
+    const { getServicePrice } = require('../services/pricing');
+    const { applyDiscount } = require('../services/discountService');
+
+    // Cena bazowa zawsze z cennika serwerowego, na podstawie nazwy uslugi.
+    const baseAmount = getServicePrice(req.query.serviceType).amount;
+
+    const result = await applyDiscount(req.params.code, baseAmount, {
+      userId: req.user?.id || null,
+      email: req.query.email || null
+    });
+
+    if (!result.ok) {
+      return res.status(400).json({ success: false, message: result.message });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        code: result.code,
+        type: result.type,
+        value: result.value,
+        baseAmount: result.baseAmount,
+        discountAmount: result.discountAmount,
+        finalAmount: result.finalAmount
+      }
+    });
+  } catch (error) {
+    console.error('Error validating discount:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+module.exports = router;

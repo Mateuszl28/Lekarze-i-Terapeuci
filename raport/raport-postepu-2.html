@@ -1,0 +1,313 @@
+<meta charset="utf-8">
+<title>Raport z postępu prac — lekarzeiterapeuci.pl</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+  :root {
+    --brand:#064743; --kryt:#b91c1c; --wys:#c2410c; --sr:#a16207;
+    --nis:#4b5563; --ok:#15803d; --border:#d9e2e0; --muted:#5b6b68;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI",Tahoma,sans-serif; font-size:10pt; line-height:1.55; color:#1a2422; margin:0; }
+  h1 { font-size:22pt; color:var(--brand); margin:0 0 4pt; letter-spacing:-0.5pt; }
+  h2 { font-size:13pt; color:var(--brand); margin:22pt 0 8pt; padding-bottom:4pt;
+       border-bottom:2px solid var(--brand); page-break-after:avoid; }
+  h3 { font-size:10.5pt; margin:14pt 0 5pt; color:#12302c; page-break-after:avoid; }
+  h4 { font-size:9.5pt; margin:11pt 0 4pt; color:var(--muted); text-transform:uppercase;
+       letter-spacing:0.4pt; page-break-after:avoid; }
+  p { margin:0 0 7pt; }
+  ul,ol { margin:0 0 8pt; padding-left:16pt; }
+  li { margin-bottom:3pt; }
+  code { font-family:Consolas,monospace; font-size:8.5pt; background:#eef4f3;
+         padding:1pt 3pt; border-radius:2pt; color:#0b3d38; }
+
+  .okladka { border-top:5px solid var(--brand); padding-top:14pt; margin-bottom:20pt; }
+  .podtytul { font-size:11pt; color:var(--muted); margin-bottom:12pt; }
+  .meta { font-size:8.5pt; color:var(--muted); border-top:1px solid var(--border); padding-top:8pt; }
+  .meta strong { color:#1a2422; }
+
+  table { width:100%; border-collapse:collapse; margin:8pt 0 12pt; font-size:9pt; }
+  th { background:var(--brand); color:#fff; text-align:left; padding:5pt 7pt;
+       font-weight:600; font-size:8.5pt; text-transform:uppercase; letter-spacing:0.3pt; }
+  td { padding:5pt 7pt; border-bottom:1px solid var(--border); vertical-align:top; }
+  tr:nth-child(even) td { background:#f7faf9; }
+  td.srodek { text-align:center; }
+
+  .znacznik { display:inline-block; padding:1pt 6pt; border-radius:3pt; font-size:7.5pt;
+              font-weight:700; text-transform:uppercase; letter-spacing:0.4pt; color:#fff; white-space:nowrap; }
+  .z-ok{background:var(--ok)} .z-czesc{background:var(--sr)} .z-brak{background:var(--nis)}
+  .z-kryt{background:var(--kryt)} .z-wys{background:var(--wys)}
+
+  .liczby { display:flex; gap:6pt; margin:12pt 0 16pt; }
+  .liczba { flex:1; border:1px solid var(--border); border-radius:3pt; padding:8pt;
+            text-align:center; background:#fbfdfc; }
+  .liczba .n { font-size:19pt; font-weight:700; line-height:1.1; }
+  .liczba .e { font-size:7.5pt; text-transform:uppercase; color:var(--muted); letter-spacing:0.3pt; }
+
+  .uwaga { background:#fffbeb; border:1px solid #fde68a; padding:8pt 11pt; margin:10pt 0;
+           font-size:9pt; page-break-inside:avoid; }
+  .uwaga strong { color:#92400e; }
+  .uwaga.mocna { background:#fef2f2; border-color:#fecaca; }
+  .uwaga.mocna strong { color:#991b1b; }
+  .uwaga.dobra { background:#f4faf6; border-color:#bbe5c8; }
+  .uwaga.dobra strong { color:#166534; }
+
+  .stopka { font-size:8pt; color:var(--muted); text-align:center;
+            border-top:1px solid var(--border); padding-top:6pt; margin-top:18pt; }
+  .nowa { page-break-before:always; }
+</style>
+
+<div class="okladka">
+  <h1>Raport z postępu prac</h1>
+  <div class="podtytul">lekarzeiterapeuci.pl — panel partnerów, wskaźniki operacyjne, audyt bezpieczeństwa</div>
+  <div class="meta">
+    <strong>Zakres:</strong> realizacja wytycznych klienta dotyczących panelu administracyjnego,
+    przegląd bezpieczeństwa backendu, frontendu i stron publicznych oraz wykonane naprawy.<br>
+    <strong>Dokument powiązany:</strong> <em>Audyt bezpieczeństwa i stron</em> — pełny wykaz ustaleń
+    wraz z opisem napraw.
+  </div>
+</div>
+
+<h2>Podsumowanie</h2>
+
+<div class="liczby">
+  <div class="liczba"><div class="n" style="color:var(--brand)">11</div><div class="e">nowych plików</div></div>
+  <div class="liczba"><div class="n" style="color:var(--ok)">12</div><div class="e">naprawionych ustaleń</div></div>
+  <div class="liczba"><div class="n" style="color:var(--ok)">0</div><div class="e">ustaleń krytycznych</div></div>
+  <div class="liczba"><div class="n" style="color:var(--sr)">24</div><div class="e">ustaleń otwartych</div></div>
+  <div class="liczba"><div class="n" style="color:var(--ok)">161</div><div class="e">testy przechodzą</div></div>
+</div>
+
+<p>
+  Wykonano trzy bloki prac. Po pierwsze — <strong>fundament danych pod panel partnerów</strong>:
+  model firmy z oddziałami, powiązanie z handlowcem, notatki i historia aktywności.
+  Po drugie — <strong>wskaźniki operacyjne</strong>: komplet ośmiu liczb zamówionych przez klienta
+  wraz z danymi do wykresów. Po trzecie — <strong>audyt bezpieczeństwa</strong> obejmujący backend,
+  frontend, strony publiczne i konfigurację wdrożeniową, zakończony naprawą dziesięciu ustaleń.
+</p>
+
+<div class="uwaga dobra">
+  <strong>Nie pozostają otwarte ustalenia krytyczne.</strong>
+  Najpoważniejsze ustalenie audytu — obraz produkcyjny zakładający konto administratora
+  z hasłem zapisanym w kodzie — zostało usunięte w trzech warstwach: punkt startowy obrazu,
+  jawny wybór wariantu demonstracyjnego oraz kontrola bazy docelowej przed założeniem kont.
+  <br><br>
+  <strong>Wymagane działanie kontrolne po wdrożeniu:</strong> poprawka zapobiega powstaniu kont
+  w przyszłości, ale nie usuwa kont już istniejących. Należy sprawdzić bazę produkcyjną
+  pod kątem adresów <code>admin@demo.pl</code> i <code>handlowiec@demo.pl</code>.
+</div>
+
+<div class="uwaga">
+  <strong>Dalsze prace są zablokowane trzema decyzjami właściciela.</strong>
+  Model cenowy w ścieżce zamówienia leków, treść klauzul zgody oraz sposób ograniczenia
+  wnioskowania o usłudze z kwoty zamówienia. Szczegóły w sekcji 4.
+</div>
+
+<h2>1. Realizacja wytycznych klienta</h2>
+
+<table>
+  <tr><th style="width:47%">Wytyczna</th><th style="width:17%">Stan</th><th>Uwagi</th></tr>
+
+  <tr>
+    <td>Zakładka „Firmy / Placówki” — lista partnerów z liczbą oddziałów, lekarzy i konsultacji</td>
+    <td class="srodek"><span class="znacznik z-czesc">Backend</span></td>
+    <td>Liczniki liczone jedną agregacją bazodanową. Interfejs panelu — kolejny etap.</td>
+  </tr>
+  <tr>
+    <td>Przypisanie handlowca do firmy</td>
+    <td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+    <td>Mechanizm istniał; uzupełniono o domykanie historii przypisań przy zmianie przedstawiciela.</td>
+  </tr>
+  <tr>
+    <td>Statystyki kodów rabatowych — liczba użyć, obrót, przypisanie do firmy</td>
+    <td class="srodek"><span class="znacznik z-czesc">Backend</span></td>
+    <td>Dodano brakujące powiązanie kodu z firmą — to ono umożliwia przypisanie obrotu do partnera.</td>
+  </tr>
+  <tr>
+    <td>Wykresy — przychód, konsultacje, nowi pacjenci z 30 dni</td>
+    <td class="srodek"><span class="znacznik z-czesc">Dane</span></td>
+    <td>Szereg dzienny gotowy, z pełną osią czasu. Rysowanie wykresów wymaga biblioteki — obecnie brak.</td>
+  </tr>
+  <tr>
+    <td>Powiadomienia — nowa firma, nowy lekarz, nieopłacona konsultacja</td>
+    <td class="srodek"><span class="znacznik z-brak">Nierozpoczęte</span></td>
+    <td>Istnieje wyłącznie powiadamianie na żywo, bez zapisu i bez stanu „przeczytane”.</td>
+  </tr>
+  <tr>
+    <td>Notatki przy firmie</td>
+    <td class="srodek"><span class="znacznik z-ok">Backend</span></td>
+    <td>Z autorem i datą. Handlowiec usuwa wyłącznie własne wpisy, administrator dowolne.</td>
+  </tr>
+  <tr>
+    <td>Historia aktywności — kto i kiedy zmienił dane</td>
+    <td class="srodek"><span class="znacznik z-ok">Backend</span></td>
+    <td>Obejmuje cztery moduły: firmy, kody rabatowe, lekarzy, statusy zgłoszeń oraz zmiany uprawnień. Treść notatek lekarskich nie trafia do historii.</td>
+  </tr>
+</table>
+
+<h4>Wskaźniki operacyjne — komplet ośmiu</h4>
+
+<table>
+  <tr><th style="width:34%">Wskaźnik</th><th style="width:14%">Stan</th><th>Sposób liczenia</th></tr>
+  <tr><td>Lekarze online / offline</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Z aktywnych połączeń panelu. Liczba dotyczy jednej instancji procesu — przy rozbudowie serwera wymaga wspólnego rejestru.</td></tr>
+  <tr><td>Średni czas odpowiedzi</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Od przypisania lekarzowi do rozstrzygnięcia; liczone wyłącznie ze spraw zamkniętych.</td></tr>
+  <tr><td>Konsultacje oczekujące</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Opłacone, nieprzypisane do lekarza.</td></tr>
+  <tr><td>Konsultacje w toku</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Opłacone, przypisane, niezakończone — patrz uwaga poniżej.</td></tr>
+  <tr><td>Konsultacje zakończone</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td><td>Status „zrealizowane”.</td></tr>
+  <tr><td>Porzucone koszyki</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Rozbite na dwie liczby: porzucone potwierdzone przez bramkę oraz nieopłacone starsze niż godzina.</td></tr>
+  <tr><td>Skuteczność kodów rabatowych</td><td class="srodek"><span class="znacznik z-ok">Gotowe</span></td>
+      <td>Odsetek wykorzystanych kodów, obrót z zamówień z kodem oraz łączna wartość udzielonych rabatów.</td></tr>
+</table>
+
+<div class="uwaga">
+  <strong>Dwie kwestie do potwierdzenia przez klienta.</strong>
+  <br><br>
+  <strong>1. „Konsultacje w toku” nie mają odpowiednika w danych.</strong> System rozróżnia stany
+  „oczekujące”, „przejrzane” i „zrealizowane” — brak stanu „w trakcie”. Przyjęto, że o toku
+  decyduje przypisanie sprawy do lekarza. Jeśli klient rozumie ten wskaźnik inaczej, konieczne
+  jest dodanie nowego stanu; sama zmiana sposobu liczenia nie wystarczy.
+  <br><br>
+  <strong>2. „Nowi pacjenci” są zaniżeni.</strong> Liczone są wyłącznie założone konta. Zamówienia
+  składane bez konta — czyli większość — mają dane kontaktowe w polu zaszyfrowanym, więc nie da
+  się ich zgrupować po adresie. Rzetelne liczenie wymaga jawnego znacznika „pierwsze zamówienie”,
+  ustawianego przy składaniu.
+</div>
+
+<h2 class="nowa">2. Audyt bezpieczeństwa</h2>
+
+<p>
+  Przeprowadzono przegląd czterech warstw: kodu backendu, panelu administracyjnego, stron
+  publicznych oraz konfiguracji wdrożeniowej. Ustalono <strong>36 pozycji</strong>, z czego
+  <strong>10 naprawiono</strong> w trakcie prac.
+</p>
+
+<table>
+  <tr><th style="width:40%">Obszar</th><th class="srodek" style="width:15%">Ustalenia</th><th class="srodek" style="width:15%">Naprawione</th><th>Stan</th></tr>
+  <tr><td>Wdrożenie i konfiguracja</td><td class="srodek">4</td><td class="srodek">3</td><td>Otwarte: 1 niskie</td></tr>
+  <tr><td>Backend — uprawnienia i dane</td><td class="srodek">9</td><td class="srodek">5</td><td>Otwarte: wyłącznie niskie</td></tr>
+  <tr><td>Frontend i proces zakupowy</td><td class="srodek">5</td><td class="srodek">0</td><td>Otwarte w całości</td></tr>
+  <tr><td>Strony publiczne i zgodność</td><td class="srodek">15</td><td class="srodek">1</td><td>Fałszywy ślad zgody usunięty; 4.2 i 4.4 częściowo</td></tr>
+  <tr><td>Kod dodany w tej iteracji</td><td class="srodek">3</td><td class="srodek">3</td><td>Domknięte</td></tr>
+</table>
+
+<div class="uwaga dobra">
+  <strong>Zabezpieczenia z poprzedniego audytu utrzymują się.</strong>
+  Zweryfikowano bezpośrednio w kodzie dwanaście mechanizmów, w tym: cennik po stronie serwera
+  (kwota z żądania klienta jest ignorowana we wszystkich pięciu ścieżkach płatności),
+  obowiązkową weryfikację podpisu bramki, idempotentność zaksięgowania płatności,
+  szyfrowanie danych pacjentów, filtrowanie zapytań bazodanowych oraz niedostępność katalogu
+  z życiorysami kandydatów. Żaden z nich nie uległ osłabieniu.
+</div>
+
+<h3>Naprawy wykonane</h3>
+
+<table>
+  <tr><th style="width:8%">Nr</th><th style="width:44%">Ustalenie</th><th>Istota naprawy</th></tr>
+  <tr><td>1.2</td><td>Blokada uruchomienia na bazie produkcyjnej była omijana</td>
+      <td>Kontrolę przeniesiono do wnętrza funkcji i odwrócono na białą listę — dotąd adres nieprzewidziany we wzorcu przechodził.</td></tr>
+  <tr><td>1.3</td><td>Brak wykluczeń przy budowaniu obrazu kontenera</td>
+      <td>Sekrety, dane osobowe i historia repozytorium nie trafiają już do obrazu. Naprawiono przy okazji wadę budowania.</td></tr>
+  <tr><td>2.1</td><td>Handlowiec widział nazwisko pacjenta wraz z rodzajem usługi medycznej</td>
+      <td>Rozdzielono dane handlowe od klinicznych. Wyłączono też filtr, który pozwalał odtworzyć ukrytą informację.</td></tr>
+  <tr><td>2.2</td><td>Status płatności dowolnego zamówienia dostępny bez uwierzytelnienia</td>
+      <td>Wymagany dowód uprawnienia. Wykorzystano identyfikator sesji, który bramka już przekazywała.</td></tr>
+  <tr><td>2.3</td><td>Sesję płatności można było utworzyć dla cudzego zamówienia</td>
+      <td>Brak powiązania z kontem nie oznacza już braku kontroli dostępu.</td></tr>
+  <tr><td>2.4</td><td>Brak wymagań co do siły hasła — walidacja sprawdzała skrót, nie hasło</td>
+      <td>Wspólna walidacja przed zaszyfrowaniem, we wszystkich trzech ścieżkach rejestracji.</td></tr>
+  <tr><td>2.5</td><td>Treść wyjątków odsyłana do klienta</td>
+      <td>Usunięto z wszystkich dziewięciu miejsc; treść trafia wyłącznie do dziennika serwera.</td></tr>
+  <tr><td>6.1–6.3</td><td>Ustalenia w kodzie dodanym w tej iteracji</td>
+      <td>Kontrola własności notatki, ochrona historii aktywności przed zapisem danych wrażliwych, ciągłość historii przypisań.</td></tr>
+  <tr><td>1.1</td><td>Obraz produkcyjny zakładał konto administratora ze znanym hasłem</td>
+      <td>Naprawa w trzech warstwach: produkcyjny punkt startowy obrazu, jawny wybór wariantu demonstracyjnego, kontrola bazy docelowej przed założeniem kont.</td></tr>
+  <tr><td>4.3</td><td>System rejestrował zgodę RODO, której nie pobrano</td>
+      <td>Rozdzielono zgodę od oświadczenia o prawdziwości danych w czterech formularzach. Wykryto i usunięto drugi wariant tego błędu: serwer przyjmował domyślnie zgodę udzieloną.</td></tr>
+  <tr><td>—</td><td>Roli handlowca nie dało się nadać przez panel</td>
+      <td>Dodano brakującą wartość; każda zmiana uprawnień jest rejestrowana w historii aktywności.</td></tr>
+  <tr><td>—</td><td>Historia aktywności obejmowała wyłącznie moduł firm</td>
+      <td>Rozszerzona o kody rabatowe, lekarzy, statusy zgłoszeń i zmiany uprawnień — z pominięciem treści notatek lekarskich.</td></tr>
+</table>
+
+<h2>3. Stan techniczny</h2>
+
+<table>
+  <tr><th style="width:40%">Pozycja</th><th>Stan</th></tr>
+  <tr><td>Nowe pliki</td><td>11 — moduł firm, wskaźniki, historia aktywności, walidacja haseł, wykluczenia obrazu</td></tr>
+  <tr><td>Pliki zmodyfikowane</td><td>12 w backendzie, 7 w warstwie prezentacji, konfiguracja obrazu i środowiska demo</td></tr>
+  <tr><td>Testy istniejące</td><td>73 z 73 przechodzą — brak regresji na żadnym etapie prac</td></tr>
+  <tr><td>Testy napraw</td><td>88 sprawdzeń w pięciu zestawach, wszystkie przechodzą</td></tr>
+  <tr><td>Kontrola typów w warstwie prezentacji</td><td>Bez błędów</td></tr>
+</table>
+
+<div class="uwaga">
+  <strong>Wdrożenie musi objąć oba projekty jednocześnie.</strong>
+  Naprawy 2.2 i 2.3 wymagają zmian po stronie warstwy prezentacji — strony potwierdzenia
+  i anulowania płatności przekazują teraz dowód uprawnienia. Wdrożenie samego backendu
+  spowodowałoby, że strony te przestałyby wyświetlać status zamówienia.
+</div>
+
+<h2>4. Pozycje otwarte — wymagają decyzji</h2>
+
+<table>
+  <tr><th style="width:8%">Nr</th><th style="width:40%">Pozycja</th><th>Charakter decyzji</th></tr>
+  <tr><td><span class="znacznik z-wys">4.4</span></td>
+      <td>Rozbieżny model cenowy w ścieżce zamówienia leków</td>
+      <td><strong>Decyzja handlowa.</strong> Interfejs nalicza 49,99 zł za każdy lek plus dopłaty; serwer pobiera jedną stawkę za usługę. Wymaga rozstrzygnięcia, który model obowiązuje. Ścieżka konsultacji została już ujednolicona.</td></tr>
+  <tr><td><span class="znacznik z-wys">4.2</span></td>
+      <td>Treść klauzul zgody do zatwierdzenia</td>
+      <td><strong>Decyzja administratora danych.</strong> Mechanizm zgód działa w czterech formularzach; zastosowano brzmienie standardowe, oznaczone w kodzie jako wymagające zatwierdzenia. Pozostają: formularz kontaktowy, rekrutacyjny i ścieżka zamówienia leków.</td></tr>
+  <tr><td>—</td>
+      <td>Kwota zamówienia pozwala wnioskować o rodzaju usługi</td>
+      <td><strong>Decyzja biznesowa.</strong> Pozostałość po naprawie 2.1 — cennik zawiera kwoty unikalne dla poszczególnych usług. Zamknięcie wymaga zaokrąglania kwot w widoku handlowca albo ujednolicenia cennika.</td></tr>
+  <tr><td><span class="znacznik z-wys">3.2</span></td>
+      <td>Hasło i PESEL zapisywane w pamięci przeglądarki</td>
+      <td>Praca techniczna, bez decyzji — kolejna pozycja w kolejce.</td></tr>
+  <tr><td><span class="znacznik z-wys">3.1</span></td>
+      <td>Cenę usługi wybiera parametr adresu URL</td>
+      <td>Praca techniczna. Powiązana z 4.4 — sensowna do wykonania po rozstrzygnięciu modelu cenowego.</td></tr>
+  <tr><td>—</td>
+      <td>Handlowiec tworzy kody rabatowe bez ograniczenia wartości</td>
+      <td>Do potwierdzenia, czy jest to zamierzone. Tworzenie kodów jest już rejestrowane w historii aktywności.</td></tr>
+</table>
+
+<h2>5. Proponowane kolejne kroki</h2>
+
+<h4>Nie wymagają decyzji — można rozpocząć natychmiast</h4>
+<ol>
+  <li><strong>Zakładka „Firmy” w panelu</strong> — warstwa danych jest gotowa, brakuje interfejsu.
+      Pierwszy widoczny efekt dla klienta.</li>
+  <li><strong>Wykresy trzydziestodniowe</strong> — dane gotowe; wymaga dodania biblioteki
+      do rysowania wykresów.</li>
+  <li><strong>Hasło i PESEL w pamięci przeglądarki (3.2)</strong> — usunięcie hasła z zapisu
+      i przeniesienie pozostałych danych do pamięci sesji.</li>
+  <li><strong>Usunięcie atrapowego punktu końcowego (3.4)</strong> — publicznie dostępny,
+      przyjmuje dane pacjenta i zapisuje je do dziennika, nie będąc przez nic używany.</li>
+  <li><strong>Powiadomienia</strong> — ostatnia niezrealizowana wytyczna klienta.</li>
+</ol>
+
+<h4>Oczekują na decyzje</h4>
+<ol start="6">
+  <li><strong>Ujednolicenie modelu cenowego (4.4, następnie 3.1)</strong> — po rozstrzygnięciu,
+      który sposób naliczania obowiązuje w ścieżce zamówienia leków.</li>
+  <li><strong>Zatwierdzenie treści klauzul zgody (4.2)</strong> — mechanizm gotowy,
+      brzmienie do potwierdzenia. Następnie objęcie nim pozostałych formularzy.</li>
+  <li><strong>Baner zgody na cookies (4.1)</strong> — konieczny przed uruchomieniem
+      jakiegokolwiek narzędzia analitycznego. Obecnie brak naruszenia wynika wyłącznie
+      z tego, że w serwisie nie ma skryptów śledzących.</li>
+</ol>
+
+<div class="uwaga">
+  <strong>Wdrożenie musi objąć oba projekty jednocześnie.</strong>
+  Naprawy 2.2, 2.3 i 4.3 obejmują zarówno warstwę serwerową, jak i prezentacji.
+  Wdrożenie samego backendu spowodowałoby, że strony płatności przestałyby wyświetlać
+  status zamówienia, a formularze — przechodzić walidację zgód.
+</div>
+
+<div class="stopka">
+  Raport z postępu prac — lekarzeiterapeuci.pl
+</div>

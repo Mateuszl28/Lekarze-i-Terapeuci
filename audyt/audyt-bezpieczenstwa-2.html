@@ -1,0 +1,1244 @@
+<meta charset="utf-8">
+<title>Audyt bezpieczeństwa i stron — lekarzeiterapeuci.pl</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+  :root {
+    --brand:#064743; --kryt:#b91c1c; --wys:#c2410c; --sr:#a16207;
+    --nis:#4b5563; --ok:#15803d; --border:#d9e2e0; --muted:#5b6b68;
+  }
+  * { box-sizing:border-box; }
+  body { font-family:"Segoe UI",Tahoma,sans-serif; font-size:10pt; line-height:1.55; color:#1a2422; margin:0; }
+  h1 { font-size:22pt; color:var(--brand); margin:0 0 4pt; letter-spacing:-0.5pt; }
+  h2 { font-size:13pt; color:var(--brand); margin:22pt 0 8pt; padding-bottom:4pt;
+       border-bottom:2px solid var(--brand); page-break-after:avoid; }
+  h3 { font-size:10.5pt; margin:14pt 0 5pt; color:#12302c; page-break-after:avoid; }
+  h4 { font-size:9.5pt; margin:11pt 0 4pt; color:var(--muted); text-transform:uppercase;
+       letter-spacing:0.4pt; page-break-after:avoid; }
+  p { margin:0 0 7pt; }
+  ul,ol { margin:0 0 8pt; padding-left:16pt; }
+  li { margin-bottom:3pt; }
+  code { font-family:Consolas,monospace; font-size:8.5pt; background:#eef4f3;
+         padding:1pt 3pt; border-radius:2pt; color:#0b3d38; }
+  pre { font-family:Consolas,monospace; font-size:8.5pt; background:#eef4f3; color:#0b3d38;
+        padding:7pt 9pt; border-radius:3pt; margin:6pt 0; line-height:1.4;
+        white-space:pre-wrap; word-break:break-word; }
+  pre code { background:none; padding:0; }
+
+  .okladka { border-top:5px solid var(--brand); padding-top:14pt; margin-bottom:20pt; }
+  .podtytul { font-size:11pt; color:var(--muted); margin-bottom:12pt; }
+  .meta { font-size:8.5pt; color:var(--muted); border-top:1px solid var(--border); padding-top:8pt; }
+  .meta strong { color:#1a2422; }
+
+  table { width:100%; border-collapse:collapse; margin:8pt 0 12pt; font-size:9pt; }
+  th { background:var(--brand); color:#fff; text-align:left; padding:5pt 7pt;
+       font-weight:600; font-size:8.5pt; text-transform:uppercase; letter-spacing:0.3pt; }
+  td { padding:5pt 7pt; border-bottom:1px solid var(--border); vertical-align:top; }
+  tr:nth-child(even) td { background:#f7faf9; }
+  table.zwarta { font-size:8pt; }
+  table.zwarta td, table.zwarta th { padding:3pt 5pt; }
+
+  .waga { display:inline-block; padding:1pt 6pt; border-radius:3pt; font-size:7.5pt;
+          font-weight:700; text-transform:uppercase; letter-spacing:0.4pt; color:#fff; white-space:nowrap; }
+  .w-kryt{background:var(--kryt)} .w-wys{background:var(--wys)} .w-sr{background:var(--sr)}
+  .w-nis{background:var(--nis)} .w-ok{background:var(--ok)}
+
+  .karta { border:1px solid var(--border); border-left:4px solid var(--brand);
+           padding:9pt 11pt; margin:9pt 0; background:#fbfdfc; page-break-inside:avoid; }
+  .karta.kryt { border-left-color:var(--kryt); background:#fef5f5; }
+  .karta.wys { border-left-color:var(--wys); background:#fff8f3; }
+  .karta.ok { border-left-color:var(--ok); background:#f4faf6; }
+  .karta h3 { margin-top:0; }
+  .karta .plik { font-family:Consolas,monospace; font-size:8pt; color:var(--muted); margin-bottom:5pt; }
+  .skutek { margin-top:6pt; padding-top:5pt; border-top:1px dashed var(--border); font-size:9pt; }
+  .skutek strong { color:var(--kryt); }
+  .status-linia { margin-top:6pt; padding-top:5pt; border-top:1px dashed var(--border); font-size:9pt; }
+
+  .liczby { display:flex; gap:6pt; margin:12pt 0 16pt; }
+  .liczba { flex:1; border:1px solid var(--border); border-radius:3pt; padding:8pt;
+            text-align:center; background:#fbfdfc; }
+  .liczba .n { font-size:19pt; font-weight:700; line-height:1.1; }
+  .liczba .e { font-size:7.5pt; text-transform:uppercase; color:var(--muted); letter-spacing:0.3pt; }
+
+  .uwaga { background:#fffbeb; border:1px solid #fde68a; padding:8pt 11pt; margin:10pt 0;
+           font-size:9pt; page-break-inside:avoid; }
+  .uwaga strong { color:#92400e; }
+  .uwaga.mocna { background:#fef2f2; border-color:#fecaca; }
+  .uwaga.mocna strong { color:#991b1b; }
+
+  .stopka { font-size:8pt; color:var(--muted); text-align:center;
+            border-top:1px solid var(--border); padding-top:6pt; margin-top:18pt; }
+  .nowa { page-break-before:always; }
+</style>
+
+<div class="okladka">
+  <h1>Audyt bezpieczeństwa i stron</h1>
+  <div class="podtytul">lekarzeiterapeuci.pl — backend, panel administracyjny, serwis publiczny i wdrożenie</div>
+  <div class="meta">
+    <strong>Zakres:</strong> przegląd kodu backendu (Node.js / Express / MongoDB), frontendu (Next.js),
+    procesu zakupowego, stron publicznych oraz konfiguracji wdrożeniowej.<br>
+    <strong>Metoda:</strong> analiza kodu źródłowego. Każde ustalenie potwierdzone odczytem kodu.
+    Nie prowadzono testów penetracyjnych na środowisku produkcyjnym — opisane scenariusze
+    są wyprowadzone z kodu, nie wykonane.<br>
+    <strong>Odniesienie:</strong> uzupełnienie audytu technicznego z 20.07.2026. Ustalenia tam
+    opisane i naprawione nie są powtarzane; sprawdzono natomiast, czy naprawy się utrzymały.
+  </div>
+</div>
+
+<h2>Podsumowanie dla zarządu</h2>
+
+<div class="liczby">
+  <div class="liczba"><div class="n" style="color:var(--ok)">0</div><div class="e">Krytyczne</div></div>
+  <div class="liczba"><div class="n" style="color:var(--wys)">7</div><div class="e">Wysokie</div></div>
+  <div class="liczba"><div class="n" style="color:var(--sr)">9</div><div class="e">Średnie</div></div>
+  <div class="liczba"><div class="n" style="color:var(--nis)">8</div><div class="e">Niskie</div></div>
+  <div class="liczba"><div class="n" style="color:var(--ok)">12</div><div class="e">Naprawione</div></div>
+</div>
+
+<p>
+  Zabezpieczenia wprowadzone po poprzednim audycie <strong>utrzymują się</strong>. Zweryfikowano
+  bezpośrednio w kodzie: cennik po stronie serwera działa i kwota z żądania klienta jest
+  ignorowana we wszystkich pięciu ścieżkach płatności, weryfikacja podpisu webhooka jest
+  obowiązkowa, przejście w stan opłacony jest idempotentne, szyfrowanie AES-256-GCM jest
+  poprawne, filtrowanie operatorów bazodanowych obejmuje treść, parametry i ścieżkę,
+  katalog życiorysów jest faktycznie niedostępny publicznie, a uwierzytelnienie Socket.IO
+  nie pozwala wejść do cudzego pokoju.
+</p>
+
+<p>
+  Nowe ustalenia dotyczą czterech obszarów, których poprzedni przegląd nie objął:
+  <strong>sposobu uruchamiania aplikacji</strong>, <strong>zakresu danych widocznych dla roli
+  handlowca</strong>, <strong>procesu zakupowego po stronie przeglądarki</strong> oraz
+  <strong>zgodności stron publicznych</strong>.
+</p>
+
+<p>
+  Rozkład ciężaru gatunkowego jest nietypowy: warstwa serwerowa — ta, którą naprawiano
+  po poprzednim audycie — trzyma się dobrze. Najwięcej problemów jest w warstwie, której
+  dotąd nikt nie przeglądał: w stronach publicznych i w formularzach. Dotyczą one przede
+  wszystkim <strong>zgodności z RODO i prawem konsumenckim</strong>, a nie odporności na atak.
+</p>
+
+<div class="uwaga dobra">
+  <strong>Ustalenie krytyczne zostało usunięte.</strong>
+  Obraz produkcyjny uruchamiał wariant demonstracyjny, tworzący konto o roli
+  <em>administrator</em> z hasłem zapisanym w kodzie źródłowym. Obraz startuje obecnie
+  w trybie produkcyjnym, wariant demonstracyjny wybierany jest jawnie w konfiguracji
+  środowiska demo, a zakładanie kont podlega tej samej kontroli bazy docelowej co dane
+  przykładowe. Szczegóły — ustalenie 1.1.
+  <br><br>
+  <strong>Działanie kontrolne po wdrożeniu:</strong> sprawdzić, czy konta
+  <code>admin@demo.pl</code> i <code>handlowiec@demo.pl</code> nie istnieją już w bazie
+  produkcyjnej. Jeśli istnieją — usunąć i przejrzeć dzienniki logowań.
+</div>
+
+<div class="uwaga dobra">
+  <strong>Nie odnotowano ustaleń krytycznych ani wysokich w warstwie serwerowej.</strong>
+  Wszystkie pozostałe ustalenia wysokie dotyczą warstwy prezentacji oraz stron publicznych
+  i mają charakter zgodności regulacyjnej, nie odporności na atak.
+</div>
+
+<div class="uwaga">
+  <strong>Do rozstrzygnięcia przez administratora danych.</strong>
+  Trzy otwarte ustalenia dotyczą danych szczególnej kategorii (art. 9 RODO): hasło i PESEL
+  pacjenta zapisywane są w pamięci przeglądarki (3.2), formularze zbierają dane o ciąży,
+  alergiach i chorobach przewlekłych bez zgody (4.2), a system rejestruje zgodę RODO,
+  której faktycznie nie pobrano (4.3). Ostatnie z nich jest najpoważniejsze w skutkach
+  dowodowych.
+  <br><br>
+  Czwarte ustalenie z tej grupy — zakres danych widoczny dla roli handlowca (2.1) — zostało
+  naprawione, ale <strong>pozostawia ścieżkę wnioskowania przez kwotę zamówienia</strong>,
+  której nie da się zamknąć środkami technicznymi. Wymaga decyzji o zaokrąglaniu kwot
+  albo ujednoliceniu cennika.
+</div>
+
+<div class="uwaga">
+  <strong>Ryzyko konsumenckie (UOKiK).</strong>
+  Serwis ogłasza ceny „od 59 zł", a w dwóch ścieżkach zakupowych nalicza 89 zł i 99 zł —
+  wartości nieogłoszone w żadnym cenniku (4.4). Niezależnie od tego część kafelków usług
+  nie pokazuje ceny i prowadzi do formularza, który wycenia je wg innej stawki (4.5).
+</div>
+
+<h4>Zalecana kolejność</h4>
+<ol>
+  <li><strong>Po wdrożeniu — działanie kontrolne:</strong> sprawdzić, czy konta demonstracyjne
+      nie istnieją już w bazie produkcyjnej (ustalenie 1.1).</li>
+  <li><strong>Przed kolejnym wdrożeniem:</strong> 3.2 (hasło w pamięci przeglądarki),
+      3.1 (cena z adresu URL), 3.4 (atrapowy punkt końcowy przyjmujący dane pacjenta).</li>
+  <li><strong>Decyzje właściciela — blokują dalsze prace:</strong>
+      model cenowy w ścieżce zamówienia leków (4.4), treść klauzul zgody (4.2, 4.3),
+      zaokrąglanie kwot w widoku handlowca albo ujednolicenie cennika (pozostałość po 2.1).</li>
+  <li><strong>Przed uruchomieniem jakiejkolwiek analityki:</strong> 4.1 (mechanizm zgody na cookies) —
+      dziś brak naruszenia wynika wyłącznie z tego, że nie ma skryptów śledzących.</li>
+  <li><strong>W najbliższej iteracji:</strong> pozostałe ustalenia średnie — sekcja 2 (backend)
+      jest już domknięta, pozostają 3.3, 3.4 oraz ustalenia z sekcji 4.</li>
+  <li><strong>Planowo:</strong> ustalenia niskie oraz dostępność i SEO.</li>
+</ol>
+
+<h2 class="nowa">1. Wdrożenie i konfiguracja środowiska</h2>
+
+<div class="karta ok">
+  <h3>1.1 <span class="waga w-kryt">Krytyczny</span> &nbsp; Obraz produkcyjny zakłada konto administratora ze znanym hasłem <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/Dockerfile:9 &nbsp;·&nbsp; backend/start-demo.js:18-31</div>
+
+  <p>Jedyny plik <code>Dockerfile</code> w katalogu <code>backend/</code> uruchamia wariant demonstracyjny:</p>
+  <pre><code>CMD ["node", "start-demo.js"]</code></pre>
+
+  <p>
+    Instrukcja wdrożeniowa (<code>WDROZENIE.md</code>, pkt 2) opisuje uruchomienie przez Dokploy,
+    czyli budowanie obrazu z tego właśnie pliku. Skrypt <code>start-demo.js</code> przy każdym
+    starcie tworzy dwa konta:
+  </p>
+  <pre><code>{ email: 'admin@demo.pl',      role: 'administrator', haslo: 'demo-admin-2026' }
+{ email: 'handlowiec@demo.pl', role: 'sales',         haslo: 'demo-handlowiec-2026' }</code></pre>
+
+  <p>
+    Tworzenie kont nie jest objęte żadnym warunkiem środowiskowym — wykonuje się zawsze.
+    Komentarz w nagłówku pliku zapewnia, że „demo ma własną, odrębną bazę", w praktyce jednak
+    zapewnia to wyłącznie zmienna <code>MONGODB_URI</code> w pliku compose środowiska
+    demonstracyjnego. Produkcja podaje własną wartość tej zmiennej i konta powstaną w bazie
+    produkcyjnej na identycznych zasadach.
+  </p>
+
+  <div class="skutek">
+    <strong>Skutek:</strong> osoba znająca repozytorium loguje się na konto administratora
+    i uzyskuje dostęp do odszyfrowanej dokumentacji medycznej oraz danych osobowych wszystkich
+    pacjentów — PESEL, rozpoznania, wywiad. Zdarzenie tej klasy podlega ocenie pod kątem
+    obowiązku zgłoszenia do UODO.
+  </div>
+
+  <div class="status-linia">
+    <strong>Naprawa — trzy warstwy.</strong>
+    <ol style="margin-top:4pt">
+      <li><strong>Punkt startowy obrazu</strong> zmieniony na produkcyjny
+          (<code>CMD ["node", "index.js"]</code>). Wariant demonstracyjny nie jest już
+          zachowaniem domyślnym.</li>
+      <li><strong>Środowisko demo wybiera go jawnie</strong> — przez klucz <code>command</code>
+          w swoim pliku compose. Tryb demonstracyjny wymaga świadomej decyzji, a nie
+          wynika z użycia tego samego obrazu.</li>
+      <li><strong>Zakładanie kont podlega kontroli bazy docelowej</strong> — tej samej,
+          którą wprowadzono przy ustaleniu 1.2. Nawet uruchomienie wariantu demonstracyjnego
+          na bazie produkcyjnej nie utworzy kont.</li>
+    </ol>
+  </div>
+
+  <div class="status-linia">
+    <strong>Dlaczego trzy warstwy, a nie jedna.</strong> Sama zmiana punktu startowego
+    zabezpiecza wyłącznie ten sposób wdrożenia, który jest dziś stosowany. Kontrola bazy
+    docelowej działa niezależnie od tego, w jaki sposób i przez kogo kontener zostanie
+    uruchomiony — również przy ręcznym wywołaniu w celach diagnostycznych.
+  </div>
+
+  <div class="status-linia">
+    <strong>Ustalenie metodyczne:</strong> kryterium nie może opierać się na zmiennej
+    <code>NODE_ENV</code> — środowisko demonstracyjne działa z wartością
+    <code>production</code> (<code>demo-deploy/docker-compose.yml</code>). Kryterium jest
+    adres bazy danych.
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> 5 sprawdzeń — punkt startowy obrazu, brak odwołania do
+    wariantu demonstracyjnego, jawne nadpisanie polecenia w konfiguracji demo, kolejność
+    wywołania kontroli przed założeniem kont oraz odrzucenie bazy produkcyjnej.
+  </div>
+
+  <div class="uwaga">
+    <strong>Działanie kontrolne po wdrożeniu.</strong> Poprawka zapobiega powstaniu kont
+    w przyszłości, ale <strong>nie usuwa kont już istniejących</strong>. Należy sprawdzić bazę
+    produkcyjną pod kątem adresów <code>admin@demo.pl</code> i <code>handlowiec@demo.pl</code>,
+    a w razie ich znalezienia — usunąć je i przejrzeć historię logowań.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>1.2 <span class="waga w-wys">Wysoki</span> &nbsp; Blokada uruchomienia na produkcji jest omijana <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/seed-demo.js:116-129 &nbsp;·&nbsp; backend/start-demo.js:38</div>
+
+  <p>Skrypt danych przykładowych zawierał kontrolę odmawiającą pracy na bazie produkcyjnej:</p>
+  <pre><code>if (/mongodb\+srv|prod|lekarzeiterapeuci/i.test(uri) &amp;&amp; !process.argv.includes('--force')) {
+  console.error('ODMOWA: adres bazy wyglada na produkcyjny.');
+  process.exit(1);
+}</code></pre>
+
+  <p>
+    Kontrola znajdowała się wewnątrz bloku <code>if (require.main === module)</code>, czyli
+    obowiązywała wyłącznie przy uruchomieniu skryptu z wiersza poleceń.
+    <code>start-demo.js</code> importuje funkcję <code>seedDemo</code> bezpośrednio i pomijał ją w całości.
+  </p>
+
+  <div class="skutek">
+    <strong>Skutek:</strong> przy ustawionej zmiennej <code>SEED_DEMO=true</code> fikcyjne
+    zamówienia zostałyby utworzone w bazie produkcyjnej mimo istniejącego zabezpieczenia,
+    zaburzając dane sprzedażowe i rozliczeniowe.
+  </div>
+
+  <div class="status-linia">
+    <strong>Naprawa:</strong> kontrola przeniesiona do wnętrza <code>seedDemo()</code> i obowiązuje
+    niezależnie od sposobu wywołania; kopia w opakowaniu wiersza poleceń została usunięta.
+    Przy okazji <strong>odwrócono regułę na białą listę</strong>: poprzednia wersja odrzucała adresy
+    pasujące do wzorca produkcyjnego, więc każdy adres nieprzewidziany we wzorcu przechodził
+    (np. baza <code>lekarze_main</code> na własnym hoście). Obecnie zapis przechodzi wyłącznie
+    do bazy na hoście lokalnym albo o nazwie deklarującej przeznaczenie
+    (<code>demo</code>/<code>test</code>/<code>dev</code>/<code>local</code>) — cel nierozpoznany jest
+    odrzucany. Adres pobierany jest z <strong>aktywnego połączenia</strong>, a nie ze zmiennej
+    środowiskowej, bo to połączenie decyduje o miejscu zapisu. Zachowano jawne wymuszenie
+    (<code>--force</code> / <code>seedDemo({ force: true })</code>).
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> test pokrywa trzy przypadki i wszystkie przechodzą — odmowa przy
+    wywołaniu programowym na bazie produkcyjnej (zero utworzonych zamówień), działające wymuszenie
+    oraz nienaruszone środowisko demonstracyjne (baza <code>lekarze_demo</code> na hoście
+    <code>mongo</code>). Ostatni przypadek jest istotny: poprawka blokująca również demo
+    byłaby bezużyteczna.
+  </div>
+
+  <div class="uwaga">
+    <strong>Uwaga metodyczna.</strong> Rozważano oparcie blokady na zmiennej
+    <code>NODE_ENV=production</code>. Odrzucono — środowisko demonstracyjne działa
+    z <code>NODE_ENV: production</code> (<code>demo-deploy/docker-compose.yml:30</code>),
+    więc kryterium to zablokowałoby demo i nie zablokowało produkcji.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>1.3 <span class="waga w-sr">Średni</span> &nbsp; Brak pliku <code>.dockerignore</code> w obu projektach <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/Dockerfile:5 &nbsp;·&nbsp; frontend/Dockerfile:5</div>
+  <p>
+    Oba pliki <code>Dockerfile</code> wykonują <code>COPY . .</code>, a żaden z projektów nie zawierał
+    pliku <code>.dockerignore</code>. Docker nie uwzględnia reguł <code>.gitignore</code>, więc do obrazu
+    trafiała całość katalogu roboczego.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> budowanie obrazu na stacji roboczej zawierającej plik <code>.env</code>
+    utrwaliłoby produkcyjne sekrety w warstwie obrazu — również wtedy, gdy plik nie znajduje się
+    w repozytorium.
+  </div>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> dodano <code>.dockerignore</code> w obu projektach. Backend wyklucza
+    <code>.env*</code>, <code>private-uploads/</code>, <code>uploads/</code>, <code>node_modules/</code>,
+    <code>.git/</code>, <code>*.md</code>, <code>rendered-emails/</code> i pliki testowe;
+    frontend dodatkowo <code>.next/</code> i <code>tsconfig.tsbuildinfo</code>.
+  </div>
+  <div class="status-linia">
+    <strong>Zakres szerszy niż samo zalecenie.</strong> Wykluczenie katalogu <code>.git/</code> ma tu
+    własny ciężar: historia repozytorium zawiera plik <code>.env</code> sprzed rotacji sekretów
+    (<code>WDROZENIE.md</code>, pkt 0), więc skopiowanie jej do obrazu udostępniłoby ujawnione
+    wartości ponownie — mimo przeprowadzonej rotacji. Wykluczono też katalogi załączników,
+    które w czasie pracy wypełniają się dokumentami pacjentów i życiorysami kandydatów.
+  </div>
+  <div class="status-linia">
+    <strong>Efekt uboczny — naprawa wady budowania.</strong> Oba pliki <code>Dockerfile</code>
+    mają kolejność <code>COPY package*.json</code> → <code>npm ci</code> → <code>COPY . .</code>.
+    Bez <code>.dockerignore</code> ostatnia instrukcja nadpisywała świeżo zainstalowane zależności
+    kopią ze stacji roboczej. Przy budowaniu z systemu Windows na obraz Linuksa moduły natywne
+    pochodziłyby z niewłaściwej platformy — awaria trudna do zdiagnozowania, bo objawia się
+    dopiero przy uruchomieniu.
+  </div>
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> środowisko audytu nie ma dostępu do Dockera, więc nie budowano
+    obrazu. Zamiast tego zasymulowano dopasowanie wzorców na rzeczywistym drzewie plików,
+    sprawdzając obie strony reguły: 17/17 plików krytycznych backendu pozostaje w obrazie,
+    12/12 wrażliwych wypada; dla frontendu odpowiednio 10/10 i 9/9.
+  </div>
+  <div class="uwaga">
+    <strong>Świadoma decyzja.</strong> Wykluczono pliki testowe, więc polecenie <code>npm test</code>
+    nie zadziała wewnątrz kontenera — właściwe dla obrazu produkcyjnego, ale warte odnotowania.
+    Celowo pozostawiono <code>seed-demo.js</code>, <code>start-demo.js</code>, <code>create-user.js</code>
+    i skrypty <code>migrate-*.js</code>: pierwsze dwa są wskazywane przez instrukcję <code>CMD</code>,
+    pozostałe uruchamia się ręcznie zgodnie z instrukcją wdrożeniową.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>1.4 <span class="waga w-nis">Niski</span> &nbsp; Kontenery działają z uprawnieniami użytkownika root</h3>
+  <div class="plik">backend/Dockerfile &nbsp;·&nbsp; frontend/Dockerfile</div>
+  <p>
+    Żaden z obrazów nie zawiera dyrektywy <code>USER</code>. Nie jest to samodzielna podatność,
+    ale usuwa jedną warstwę ograniczenia skutków ewentualnego przejęcia procesu.
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> dodać nieuprzywilejowanego użytkownika i przełączyć na niego
+    proces przed dyrektywą <code>CMD</code>.
+  </div>
+</div>
+
+<h2 class="nowa">2. Backend — uprawnienia i ochrona danych</h2>
+
+<div class="karta ok">
+  <h3>2.1 <span class="waga w-wys">Wysoki</span> &nbsp; Handlowiec widzi nazwisko pacjenta wraz z rodzajem usługi medycznej <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/controllers/patientController.js:427-430</div>
+
+  <p>
+    Ograniczenie roli handlowca wprowadzone po poprzednim audycie maskowało PESEL i telefon:
+  </p>
+  <pre><code>pesel: isSales ? '' : (c.pesel || ''),
+phone: isSales ? '' : (c.phone || ''),</code></pre>
+
+  <p>
+    Ten sam rekord zwraca jednak nadal <code>firstName</code>, <code>lastName</code>,
+    <code>email</code> oraz <code>serviceType</code> i <code>specialization</code>.
+    Cennik (<code>services/pricing.js:9-21</code>) pokazuje, jakie wartości przyjmuje
+    <code>serviceType</code>: „Konsultacja psychiatryczna", „Terapia testosteronem",
+    „Tabletka dzień po", „Leczenie otyłości", „Konsultacja dermatologiczna", „L4 online".
+  </p>
+
+  <div class="skutek">
+    <strong>Skutek:</strong> handlowiec wywołuje <code>GET /api/patient/submissions</code>
+    i otrzymuje dla każdego pacjenta imię, nazwisko, adres e-mail oraz wykupioną usługę
+    medyczną. Są to dane o stanie zdrowia osoby zidentyfikowanej — czyli dokładnie ta kategoria,
+    przed którą rola miała chronić. Maskowanie PESEL-u i telefonu tworzy mylne wrażenie,
+    że minimalizacja została osiągnięta.
+  </div>
+
+  <div class="status-linia">
+    <strong>Naprawa:</strong> rozdzielono dane <strong>handlowe</strong> (kto, ile, kiedy, status
+    płatności) od <strong>klinicznych</strong> (rodzaj usługi, specjalizacja, liczba leków).
+    Rola handlowca otrzymuje wyłącznie pierwsze: <code>serviceType</code> zastąpiono określeniem
+    „usługa medyczna", a <code>specialization</code>, <code>submissionType</code>
+    i <code>medicinesCount</code> wyzerowano. Imię, nazwisko i adres e-mail pozostawiono —
+    bez nich nie da się obsłużyć reklamacji płatności, a problemem nie było samo nazwisko,
+    lecz jego zestawienie z rodzajem świadczenia.
+  </div>
+
+  <div class="status-linia">
+    <strong>Uzupełnienie poza zakresem zalecenia — filtr zapytania.</strong>
+    Pole <code>submissionType</code> pełni również rolę filtra
+    (<code>GET /api/patient/submissions?submissionType=medical_leave</code>). Samo ukrycie go
+    w odpowiedzi byłoby pozorne: handlowiec zawęziłby listę po rodzaju, porównał wyniki
+    i odtworzył rodzaj świadczenia dla każdego pacjenta wskazanego z imienia i nazwiska.
+    Filtr jest w tym kontekście równoważny odczytowi pola, więc został wyłączony dla roli
+    handlowca. Administrator zachowuje pełną możliwość filtrowania.
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> 23 sprawdzenia, wszystkie przechodzą — pełny zakres danych dla
+    administratora, ograniczony dla handlowca, zachowane dane płatności oraz skuteczność
+    wyłączenia filtra dla obu ról. Osobne sprawdzenie przeszukuje <strong>całą odpowiedź</strong>
+    pod kątem nazw usług, co wychwyciłoby wyciek przez pole pominięte w analizie.
+  </div>
+
+  <div class="uwaga mocna">
+    <strong>Pozostałość, której nie da się usunąć środkami technicznymi.</strong>
+    Kwota zamówienia nadal pozwala wnioskować o rodzaju usługi, ponieważ cennik zawiera
+    wartości unikalne: <strong>259 zł</strong> to wyłącznie konsultacja psychiatryczna,
+    <strong>129 zł</strong> — leczenie otyłości, <strong>45 zł</strong> — „tabletka dzień po",
+    <strong>169 zł</strong> — konsultacja psychologiczna. Handlowiec musi widzieć kwoty, bo na tym
+    polega jego rola.
+    <br><br>
+    Zamknięcie tej ścieżki wymaga decyzji biznesowej, nie technicznej: zaokrąglania kwot
+    w widoku handlowca albo ujednolicenia cennika. Pozostawiono do rozstrzygnięcia przez
+    administratora danych.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>2.2 <span class="waga w-sr">Średni</span> &nbsp; Status płatności dowolnego zamówienia dostępny bez uwierzytelnienia <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/controllers/paymentController.js:388-413 &nbsp;·&nbsp; frontend/app/payment/success/page.tsx</div>
+  <p>
+    Punkt końcowy <code>GET /api/payments/status/:submissionId</code> odczytywał zamówienie
+    przez <code>findById</code> bez jakiejkolwiek kontroli własności — nie sprawdzał ani
+    <code>submission.userId</code>, ani sesji. Sąsiednie operacje
+    (<code>createPaymentIntent:28</code>) taką kontrolę wykonują.
+  </p>
+  <p>
+    Identyfikatory zamówień są generowane po stronie aplikacji i mają przewidywalną budowę:
+    znacznik czasu, losowy człon procesu i rosnący licznik. Napastnik składa jedno zamówienie
+    przez formularz publiczny, poznaje człon losowy i może wyliczać kolejne identyfikatory.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> odczyt numeru zamówienia, statusu płatności, kwoty i daty zapłaty
+    dla wszystkich zamówień w systemie — czyli pełny obraz obrotu i wolumenu sprzedaży,
+    a przez powiązanie kwoty z cennikiem także rodzaju wykupionej usługi.
+  </div>
+
+  <div class="status-linia">
+    <strong>Ograniczenie projektowe.</strong> Punktu końcowego nie można po prostu objąć
+    wymogiem logowania: wraca na niego również pacjent zamawiający bez konta, a to ścieżka
+    dominująca. Problemem nie był brak uwierzytelnienia jako takiego, lecz to, że
+    <strong>rolę przepustki pełnił sam identyfikator zamówienia</strong> — wartość możliwa
+    do wyliczenia.
+  </div>
+
+  <div class="status-linia">
+    <strong>Naprawa:</strong> dostęp wymaga obecnie jednego z czterech dowodów uprawnienia:
+    konta właściciela zgłoszenia, roli personelu, <strong>identyfikatora sesji płatności</strong>
+    albo podpisanego tokenu. Okazało się, że parametr <code>session_id</code> był już doklejany
+    do adresu powrotnego przez bramkę we wszystkich ścieżkach — frontend go po prostu nie używał.
+    Pacjent-gość ma go więc zawsze, a napastnik nie ma go skąd wziąć. Ten sam wzorzec stosowała
+    już operacja oznaczania płatności jako przerwanej.
+  </div>
+
+  <div class="status-linia">
+    <strong>Uzupełnienie dwóch ścieżek pomijających bramkę.</strong> Zamówienie o kwocie zero
+    (rabat 100%) oraz powrót z linku „dokończ płatność" nie przechodzą przez bramkę, więc nie
+    mają identyfikatora sesji — po samej zmianie kontroli strona potwierdzenia przestałaby
+    dla nich działać. Obie ścieżki przekazują teraz podpisany token.
+  </div>
+
+  <div class="status-linia">
+    <strong>Odpowiedź 404 zamiast 403.</strong> Komunikat „brak uprawnień" potwierdzałby
+    istnienie zamówienia o danym identyfikatorze, co samo w sobie pozwala liczyć sprzedaż.
+    Odmowa jest nieodróżnialna od braku zamówienia.
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> 16 sprawdzeń, wszystkie przechodzą. Poza ścieżkami uprawnionymi
+    (gość z bramki, link e-mail, właściciel konta, trzy role personelu) test obejmuje próby
+    obejścia: sesję z <em>własnego</em> zamówienia użytą wobec cudzego, token podrobiony
+    oraz poprawny token <em>innego</em> zamówienia — wszystkie odrzucone.
+  </div>
+
+  <div class="uwaga">
+    <strong>Przy okazji.</strong> Ta sama funkcja zwracała treść wyjątku w odpowiedzi
+    (<code>error: error.message</code>) — jedno z dziewięciu miejsc opisanych w ustaleniu 2.5.
+    Usunięto je tutaj, ponieważ punkt końcowy jest publiczny. Pozostałe osiem miejsc
+    <strong>pozostaje otwartych</strong>.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>2.3 <span class="waga w-sr">Średni</span> &nbsp; Sesję płatności można utworzyć dla cudzego zamówienia gościa <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/controllers/patientController.js:350-352</div>
+  <pre><code>if (submission.userId &amp;&amp; String(submission.userId) !== String(req.user?.id)) {
+  return res.status(403).json(...);
+}</code></pre>
+  <p>
+    Gdy <code>submission.userId</code> jest pusty — a tak jest dla każdego zamówienia złożonego
+    bez konta, czyli w ścieżce dominującej — warunek nie wykonuje się i kontrola zostaje
+    pominięta. W połączeniu z ustaleniem 2.2 identyfikatory są możliwe do wyliczenia.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> napastnik otrzymuje działający odnośnik do bramki płatniczej,
+    która ujawnia numer zamówienia i nazwę usługi medycznej. Dodatkowo operacja przestawia
+    status zamówienia na <code>pending</code> i nadpisuje identyfikator sesji, unieważniając
+    sesję prawdziwego pacjenta i zaburzając statystyki porzuconych płatności.
+  </div>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> warunek rozdzielono na dwie jawne gałęzie. Zgłoszenie powiązane
+    z kontem — dostęp wyłącznie dla właściciela (bez zmian). Zgłoszenie gościa — wymagany dowód
+    uprawnienia: identyfikator sesji płatności, podpisany token albo rola personelu.
+    Brak pola <code>userId</code> nie oznacza już braku kontroli.
+  </div>
+
+  <div class="status-linia">
+    <strong>Spójność z ustaleniem 2.2.</strong> Zastosowano ten sam zestaw dowodów, co przy
+    odczycie statusu płatności. Strona anulowania płatności, z której pacjent-gość ponawia
+    próbę, ma identyfikator sesji w adresie — przekazuje go teraz w żądaniu.
+  </div>
+
+  <div class="status-linia">
+    <strong>Skutek uboczny naprawy 2.2 wykryty i usunięty.</strong> Ta sama strona anulowania
+    odpytywała o status zamówienia <em>bez</em> przekazania identyfikatora sesji. Po wprowadzeniu
+    kontroli z ustalenia 2.2 otrzymywałaby odpowiedź 404 i nie pokazywała numeru zamówienia.
+    Poprawione przy okazji — regresja nie trafiła do wdrożenia.
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> 7 sprawdzeń. Poza ścieżkami uprawnionymi test obejmuje próbę
+    użycia sesji z <em>własnego</em> zamówienia wobec cudzego oraz poprawnego tokenu
+    <em>innego</em> zamówienia. Osobne sprawdzenie potwierdza, że odrzucone próby
+    <strong>nie nadpisały</strong> identyfikatora sesji prawdziwego pacjenta — to był
+    wtórny skutek opisany w ustaleniu.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>2.4 <span class="waga w-sr">Średni</span> &nbsp; Brak wymagań co do siły hasła — walidacja sprawdza skrót, nie hasło <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">backend/models/User.js:31-35 &nbsp;·&nbsp; controllers/authController.js:48-56 &nbsp;·&nbsp; controllers/patientController.js:88, 248</div>
+  <p>
+    Model deklaruje <code>password: { minlength: 6 }</code>, ale wszystkie trzy ścieżki
+    rejestracji najpierw wyliczają skrót, a dopiero potem zapisują:
+  </p>
+  <pre><code>const hashedPassword = await User.hashPassword(password);
+const user = await User.create({ ..., password: hashedPassword });</code></pre>
+  <p>
+    Skrót bcrypt ma zawsze 60 znaków, więc warunek <code>minlength: 6</code> jest spełniony
+    bezwarunkowo, a hasło w postaci jawnej nie jest sprawdzane nigdy. Innej walidacji nie ma.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> rejestracja z hasłem jednoznakowym kończy się powodzeniem —
+    zarówno przez <code>POST /api/auth/register</code>, jak i przez formularz zamówienia
+    z opcją założenia konta. Konta te mogą później otrzymać rolę lekarza lub administratora.
+  </div>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> dodano wspólny moduł <code>utils/passwordPolicy.js</code>,
+    wywoływany <strong>przed</strong> wyliczeniem skrótu przez wszystkie trzy ścieżki rejestracji
+    (rejestracja przez API, formularz zamówienia, formularz zwolnienia lekarskiego).
+    Ostatnia z nich była pomijana przy poprzednich poprawkach.
+  </div>
+
+  <div class="status-linia">
+    <strong>Przyjęte wymagania</strong> — zgodnie z wytycznymi NIST SP 800-63B liczy się długość
+    i odsianie haseł powszechnych, a nie wymuszanie znaków specjalnych (te prowadzą w praktyce
+    do wzorców typu „Haslo123!”):
+    <ul style="margin-top:4pt">
+      <li>minimum 10 znaków,</li>
+      <li>odrzucenie haseł z listy powszechnie spotykanych, w wariancie polskim i angielskim,</li>
+      <li>odrzucenie haseł zawierających imię, nazwisko lub część adresu e-mail użytkownika,</li>
+      <li>odrzucenie haseł o znikomym zróżnicowaniu znaków.</li>
+    </ul>
+  </div>
+
+  <div class="status-linia">
+    <strong>Ustalenie dodatkowe — górny limit długości.</strong> Algorytm bcrypt uwzględnia
+    wyłącznie pierwsze <strong>72 bajty</strong> hasła, resztę po cichu ucinając. Bez limitu
+    użytkownik mógłby sądzić, że jego bardzo długie hasło jest chronione w całości.
+    Hasła przekraczające ten rozmiar są odrzucane z czytelnym komunikatem — polskie znaki
+    zajmują po dwa bajty, więc limit bywa osiągany szybciej, niż wynikałoby z liczby znaków.
+  </div>
+
+  <div class="status-linia">
+    <strong>Decyzja projektowa:</strong> przy niespełnieniu wymagań odrzucane jest całe żądanie,
+    zamiast po cichu pominąć założenie konta. Pacjent, który zaznaczył „załóż konto”, musi
+    dowiedzieć się, że konto nie powstało.
+  </div>
+
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> 12 sprawdzeń — odrzucenie hasła jednoznakowego, sześcioznakowego,
+    powszechnego, zbudowanego z nazwiska i z adresu e-mail, przekraczającego limit bajtów;
+    przyjęcie hasła poprawnego; a na poziomie punktu końcowego — odrzucenie rejestracji
+    z potwierdzeniem, że konto nie powstało.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>2.5 <span class="waga w-sr">Średni</span> &nbsp; Treść wyjątków odsyłana do klienta <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">controllers/authController.js:91, 156, 217, 238, 272, 322 &nbsp;·&nbsp; paymentController.js:148, 419 &nbsp;·&nbsp; doctorController.js:301</div>
+  <pre><code>res.status(500).json({ success: false, message: 'Server error', error: error.message });</code></pre>
+  <p>
+    Aplikacja ma poprawną globalną obsługę błędów (<code>index.js:225-231</code>), która zwraca
+    wyłącznie ogólny komunikat — ale wymienione miejsca przechwytują wyjątek wcześniej
+    i odpowiadają samodzielnie, omijając ją.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> nieuwierzytelnione żądanie rejestracji z powtórzonym adresem
+    e-mail zwraca surowy komunikat bazy danych: nazwę kolekcji, nazwę indeksu i powtórzoną
+    wartość. Żądanie potwierdzenia płatności z błędnym identyfikatorem zwraca surowy komunikat
+    bramki płatniczej, ujawniający tryb pracy konta i wersję interfejsu.
+  </div>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> pole <code>error</code> usunięto ze wszystkich dziewięciu miejsc —
+    sześciu w module uwierzytelniania, dwóch w module płatności i jednego w module lekarzy.
+    Treść wyjątku trafia wyłącznie do dziennika serwera, gdzie pozostaje dostępna do diagnostyki.
+    Odpowiedzi zawierają odtąd wyłącznie komunikat ogólny.
+  </div>
+  <div class="status-linia">
+    <strong>Weryfikacja:</strong> automatyczne przeszukanie czterech modułów potwierdza brak
+    wzorca <code>error: error.message</code>. Dodatkowe sprawdzenie funkcjonalne: żądanie
+    rejestracji z powtórzonym adresem e-mail zwraca komunikat ogólny, bez kodu błędu bazy,
+    nazwy indeksu ani nazwy kolekcji.
+  </div>
+</div>
+
+<h4>Ustalenia niskie</h4>
+
+<div class="karta">
+  <h3>2.6 <span class="waga w-nis">Niski</span> &nbsp; Rozpoznanie istnienia konta przy rejestracji</h3>
+  <div class="plik">backend/controllers/authController.js:40-46</div>
+  <p>
+    Odpowiedź „użytkownik o tym adresie lub telefonie już istnieje" pozwala sprawdzić, czy dana
+    osoba ma konto — na platformie medycznej sam ten fakt jest informacją wrażliwą. Logowanie
+    jest pod tym względem poprawne (jednakowy komunikat dla obu przypadków), więc jest to
+    jedyne takie miejsce. W kodzie nie ma procedury odzyskiwania hasła.
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> zwracać komunikat ogólny, a informację o zajętym adresie
+    wysyłać na ten adres pocztą.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>2.7 <span class="waga w-nis">Niski</span> &nbsp; Kody imienne działają dla każdego, kto zna adres e-mail</h3>
+  <div class="plik">backend/services/discountService.js:47-52 &nbsp;·&nbsp; routes/discount.js:46-51</div>
+  <p>
+    Kod przypisany do adresu e-mail weryfikuje adres podany w żądaniu, a nie tożsamość
+    zalogowanego użytkownika. Powiązanie z kontem powstaje tylko wtedy, gdy adres należy już
+    do zarejestrowanego użytkownika — kody wydane osobom spoza bazy pozostają zależne wyłącznie
+    od znajomości adresu i kodu.
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> dla kodów bez powiązanego konta wymagać zalogowanej sesji
+    o zgodnym adresie albo wydawać podpisany odnośnik jednorazowy.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>2.8 <span class="waga w-nis">Niski</span> &nbsp; Zamówienie można podpiąć pod cudze konto</h3>
+  <div class="plik">backend/controllers/patientController.js:97-99, 257-259</div>
+  <p>
+    Przy zaznaczonej zgodzie na założenie konta, jeśli podany adres e-mail należy już do
+    istniejącego użytkownika, zamówienie zostaje z nim powiązane bez weryfikacji, czy
+    składający je kontroluje ten adres.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> zmyślone zgłoszenie medyczne — z dowolnym rozpoznaniem i listą
+    leków — pojawia się na koncie wskazanej osoby, trafia do kolejki lekarza jako jej
+    dokumentacja, a system wysyła tej osobie potwierdzenie zamówienia, którego nie składała.
+  </div>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> wiązać z istniejącym kontem wyłącznie wtedy, gdy zgadza się
+    z zalogowaną sesją; w przeciwnym razie zostawić zamówienie niepowiązane.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>2.9 <span class="waga w-nis">Niski</span> &nbsp; Weryfikacja tokenu nie ogranicza algorytmu podpisu</h3>
+  <div class="plik">middlewares/authMiddleware.js:24, 78 &nbsp;·&nbsp; controllers/authController.js:172 &nbsp;·&nbsp; index.js:129</div>
+  <p>
+    Wszystkie cztery wywołania mają postać <code>jwt.verify(token, SECRET)</code> bez wskazania
+    dozwolonych algorytmów. Przy kluczu symetrycznym używana biblioteka odrzuca token bez
+    podpisu, więc obecnie nie ma tu podatności. Ustalenie ma charakter zapobiegawczy: przy
+    ewentualnym przejściu na klucze asymetryczne brak tego ograniczenia otwiera znaną klasę ataku.
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> dodać <code>{ algorithms: ['HS256'] }</code> we wszystkich czterech miejscach.
+  </div>
+</div>
+
+<h2 class="nowa">3. Frontend i proces zakupowy</h2>
+
+<div class="karta wys">
+  <h3>3.1 <span class="waga w-wys">Wysoki</span> &nbsp; Cenę usługi wybiera parametr adresu URL</h3>
+  <div class="plik">frontend/components/forms/shared.tsx:9-26 &nbsp;·&nbsp; app/consultation/page.tsx:27, 73 &nbsp;·&nbsp; backend/services/pricing.js:30-34</div>
+
+  <p>
+    Naprawa z poprzedniego audytu jest realna — kwota podana przez klienta jest faktycznie
+    ignorowana. Zastąpiono ją jednak wywołaniem <code>getServicePrice(serviceType)</code>,
+    które dopasowuje <strong>wyrażeniem regularnym</strong> ciąg znaków przepisywany przez
+    frontend wprost z parametru <code>?service=</code>. Lista cen jest uporządkowana,
+    więc wygrywa pierwsze dopasowanie.
+  </p>
+
+  <div class="skutek">
+    <strong>Skutek:</strong> otwarcie ścieżki konsultacji psychiatrycznej (259 zł) pod adresem
+    <code>/consultation?service=Konsultacja%20psychiatryczna%20e-recepta</code> powoduje
+    dopasowanie do pozycji „e-recepta" — pierwszej na liście — i naliczenie 59 zł.
+    Pacjent otrzymuje konsultację psychiatryczną za cenę e-recepty, a zapisany opis usługi
+    nadal brzmi „Konsultacja psychiatryczna", więc nic w panelu tego nie sygnalizuje.
+  </div>
+
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> przestać przyjmować nazwę produktu od klienta. Przesyłać
+    identyfikator z zamkniętego zbioru, weryfikowany po stronie serwera, i odrzucać wartości
+    nieznane zamiast stosować cenę domyślną. Docelowo wyprowadzać usługę z samej treści
+    zgłoszenia. Minimalnie: wymagać dopasowania dokładnego zamiast fragmentu.
+  </div>
+</div>
+
+<div class="karta wys">
+  <h3>3.2 <span class="waga w-wys">Wysoki</span> &nbsp; Hasło do konta i PESEL zapisywane w pamięci przeglądarki</h3>
+  <div class="plik">frontend/app/add-medicine/[id]/payment/page.tsx:118 &nbsp;·&nbsp; components/order/ContactForm.tsx:115</div>
+
+  <pre><code>localStorage.setItem('orderContact', JSON.stringify(data));</code></pre>
+
+  <p>
+    Zapisywany obiekt to pełna zawartość formularza kontaktowego, obejmująca <code>pesel</code>
+    oraz <code>password</code> — hasło w postaci jawnej, właśnie wybrane przez pacjenta
+    zakładającego konto w trakcie zakupu. Dane są usuwane dopiero na stronie potwierdzenia
+    płatności, a więc nie są usuwane wcale, jeśli pacjent porzuci płatność, zamknie kartę
+    lub bramka zwróci błąd. Pozostają po wylogowaniu.
+  </p>
+
+  <div class="skutek">
+    <strong>Skutek:</strong> na urządzeniu współdzielonym — domowym, rodzinnym lub w placówce —
+    kolejna osoba odczytuje PESEL i hasło poprzedniego pacjenta narzędziami wbudowanymi
+    w przeglądarkę. Żadne zabezpieczenie po stronie serwera tego nie kompensuje.
+  </div>
+
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> nie utrwalać hasła w ogóle — odfiltrować je przed zapisem.
+    Pozostałe dane przenieść do pamięci sesji zamiast trwałej i czyścić także na ścieżce
+    anulowania płatności.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>3.3 <span class="waga w-sr">Średni</span> &nbsp; Pełny wywiad medyczny zapisywany w konsoli przeglądarki</h3>
+  <div class="plik">frontend/app/add-medicine/[id]/consultation/page.tsx:52 &nbsp;·&nbsp; .../payment/page.tsx:183</div>
+  <p>
+    Dwa wywołania <code>console.log</code> obecne w kodzie produkcyjnym wypisują główną
+    dolegliwość, choroby przewlekłe, przyjmowane leki, alergie i informację o ciąży,
+    a następnie całą odpowiedź serwera.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> dane o stanie zdrowia trafiają do konsoli, którą odczytują
+    rozszerzenia przeglądarki, narzędzia rejestrujące sesje oraz każdy, komu pacjent
+    udostępni ekran w trakcie kontaktu z obsługą.
+  </div>
+  <div class="status-linia"><strong>Zalecenie:</strong> usunąć oba wywołania.</div>
+</div>
+
+<div class="karta">
+  <h3>3.4 <span class="waga w-sr">Średni</span> &nbsp; Nieuwierzytelniony atrapowy punkt końcowy przyjmuje i zapisuje dane pacjenta</h3>
+  <div class="plik">frontend/app/api/patient/submissions/route.ts:24-202</div>
+  <p>
+    Funkcja nie jest wywoływana przez żaden element serwisu — wszystkie formularze wysyłają dane
+    bezpośrednio do backendu. Pozostaje jednak publicznie dostępna pod adresem
+    <code>/api/patient/submissions</code> w domenie serwisu, nie wymaga uwierzytelnienia,
+    przyjmuje pełny komplet danych pacjenta, zapisuje jego adres e-mail i imię z nazwiskiem
+    do dziennika serwera warstwy prezentacji, po czym zwraca zmyślony numer zgłoszenia
+    i status powodzenia dla zamówienia, które nigdy nie powstało.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> dane osobowe trafiają do dziennika o niższym poziomie ochrony niż
+    backend, który zgłoszenia szyfruje. Strona wyłudzająca dane może kierować ofiary pod ten
+    adres — w prawdziwej domenie serwisu — i otrzymywać wiarygodne potwierdzenie przyjęcia.
+  </div>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> usunąć plik. Jeśli pośrednik będzie potrzebny, przekazywać
+    żądanie do backendu i zwracać jego rzeczywistą odpowiedź.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>3.5 <span class="waga w-nis">Niski</span> &nbsp; Dopłaty pokazywane pacjentowi nie są przesyłane do rozliczenia</h3>
+  <div class="plik">frontend/app/add-medicine/[id]/payment/page.tsx:228-231, 169-173</div>
+  <p>
+    Podsumowanie zamówienia prezentuje dopłatę ekspresową (+19,99) i za zwrot (+10,00),
+    ale żadna z tych wartości nie jest przekazywana w formie odczytywanej przez backend.
+    Pacjent widzi kwotę, której serwer nie pobierze. Niezależnie od tego formularze przesyłają
+    nadal pole <code>amount</code>, które backend poprawnie ignoruje — nie stanowi to dziś
+    zagrożenia, ale jest pułapką przy kolejnych zmianach.
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> usunąć nieużywane pole <code>amount</code>; dopłaty przesyłać
+    jako opcje wyceniane po stronie serwera albo usunąć je z interfejsu.
+  </div>
+</div>
+
+<h4>Obszary sprawdzone bez ustaleń</h4>
+<table class="zwarta">
+  <tr><th style="width:32%">Obszar</th><th>Ustalenie</th></tr>
+  <tr><td>Wstrzyknięcie kodu do stron (XSS)</td><td>Brak <code>dangerouslySetInnerHTML</code>, <code>innerHTML</code>, <code>eval</code> w całym projekcie. Artykuły bazy wiedzy pochodzą ze statycznego modułu, nie z treści użytkownika.</td></tr>
+  <tr><td>Sekrety w kodzie przeglądarki</td><td>Ujawnione są wyłącznie adresy interfejsu i gniazda — obie wartości jawne z założenia. Brak kluczy bramki płatniczej.</td></tr>
+  <tr><td>Przechowywanie tokenu sesji</td><td>Token nie trafia do pamięci przeglądarki ani do ciasteczka dostępnego dla skryptów. Ciasteczko ma komplet flag ochronnych.</td></tr>
+  <tr><td>Uprawnienia w panelu</td><td>Brak danych „pobranych i ukrytych". Maskowanie PESEL-u i telefonu wykonuje serwer przed wysłaniem. Wymuszenie zakładki w adresie kończy się odmową, nie dostępem.</td></tr>
+  <tr><td>Dostęp do cudzych zamówień z interfejsu</td><td>Autoryzacja egzekwowana po stronie serwera, nie przez brak odnośnika.</td></tr>
+  <tr><td>Przesyłanie życiorysów</td><td>Kontrola typu i rozmiaru w przeglądarce powielona niezależnie w backendzie — poprawne warstwowanie.</td></tr>
+  <tr><td>Zasoby zewnętrzne</td><td>Brak ramek, skryptów zewnętrznych i odnośników otwieranych w nowym oknie. Nie ma czym wyprowadzić danych.</td></tr>
+  <tr><td>Potwierdzanie płatności</td><td>Strona powodzenia odpytuje serwer i ufa wyłącznie statusowi ustawionemu przez bramkę — nie może sama ogłosić powodzenia. Rabat pobierany z odpowiedzi serwera, co zamyka dawny błąd podwójnego naliczania.</td></tr>
+</table>
+
+<h2 class="nowa">4. Strony publiczne — zgodność i jakość</h2>
+
+<p>
+  Przeglądem objęto 30 tras publicznych: stronę główną, strony ofertowe, bazę wiedzy
+  (9 artykułów), strony schorzeń, cztery lejki zakupowe, strony prawne oraz panel pacjenta.
+  Ustalenia w tej sekcji dotyczą przede wszystkim <strong>zgodności regulacyjnej</strong>
+  i <strong>spójności oferty</strong>, a nie odporności na atak.
+</p>
+
+<h4>Zgody i obowiązki informacyjne</h4>
+
+<div class="karta wys">
+  <h3>4.1 <span class="waga w-wys">Wysoki</span> &nbsp; Brak mechanizmu zgody na cookies — polityka twierdzi, że istnieje</h3>
+  <div class="plik">frontend/app/polityka-cookies/page.tsx:83-84</div>
+  <p>
+    Polityka cookies opisuje zgodę „wyrażoną w banerze lub panelu zarządzania zgodami" oraz
+    „ustawienia cookies dostępne na Platformie". W kodzie serwisu nie ma żadnego komponentu
+    zgody — dokument prawny opisuje mechanizm, który nie istnieje.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> dziś nie dochodzi do naruszenia wyłącznie dlatego, że w serwisie
+    nie ma żadnych skryptów śledzących — sprawdzono, nie występują. Problem materializuje się
+    w chwili podpięcia pierwszego narzędzia analitycznego, a nic w kodzie temu nie zapobiega.
+  </div>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> wdrożyć baner z podziałem na kategorie (niezbędne, analityczne,
+    marketingowe) i panelem zmiany zgody — albo usunąć te akapity z polityki. Rozbieżność
+    między dokumentem a stanem faktycznym jest sama w sobie ryzykiem.
+  </div>
+</div>
+
+<div class="karta wys">
+  <h3>4.2 <span class="waga w-wys">Wysoki</span> &nbsp; Formularze zbierają dane o zdrowiu bez zgody</h3>
+  <div class="plik">components/ContactSection.tsx:177-264 &nbsp;·&nbsp; components/medical/MedicalConsultationForm.tsx:216-255 &nbsp;·&nbsp; components/medical/MedicalLeaveForm.tsx:92, 102</div>
+  <p>
+    Trzy publiczne formularze zbierają dane osobowe bez pola zgody i bez odnośnika do polityki
+    prywatności. Formularz konsultacji zbiera <strong>status ciąży, alergie, choroby przewlekłe
+    i przyjmowane leki</strong>, formularz L4 — opis rozpoznania i PESEL. Są to dane szczególnej
+    kategorii w rozumieniu art. 9 RODO. Jedynym polem wyboru w ścieżce zakupowej jest
+    „Utwórz konto".
+  </p>
+  <div class="status-linia">
+    <strong>Stan częściowy — cztery formularze objęte.</strong> Przy naprawie ustalenia 4.3
+    dodano wymaganą zgodę na przetwarzanie danych o zdrowiu, z odnośnikiem do polityki
+    prywatności, w formularzach: e-Recepta, Konsultacja, Kontynuacja leczenia i L4.
+  </div>
+  <div class="status-linia">
+    <strong>Pozostaje do wykonania:</strong> formularz kontaktowy, formularz rekrutacyjny lekarzy
+    (ustalenie 4.9) oraz ścieżka zamówienia leków. Treść klauzul we wszystkich miejscach
+    wymaga zatwierdzenia przez administratora danych.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>4.3 <span class="waga w-wys">Wysoki</span> &nbsp; System rejestruje zgodę RODO, której nie pobrano <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">components/forms/{EReceptaForm:201, KonsultacjaForm:177, KontynuacjaForm:186, L4Form:167}.tsx &nbsp;·&nbsp; app/admin/submissions/[id]/page.tsx:440</div>
+  <p>
+    Wszystkie cztery formularze przepisują wartość pola „informacje są prawdziwe"
+    (<code>consentTruth</code>) do pola <code>rodoConsent</code>. Panel administracyjny
+    wyświetla je następnie jako potwierdzenie udzielenia zgody na przetwarzanie danych.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> w systemie powstaje zapis zgody, która nigdy nie została wyrażona.
+    Jest to nie tylko brak podstawy przetwarzania, ale <strong>fałszywy dowód rozliczalności</strong> —
+    w razie kontroli dokumentacja wskazuje na zgodę, której pacjent nie udzielił. Skutek dowodowy
+    jest gorszy niż samo pominięcie zgody.
+  </div>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> pola rozdzielono we wszystkich czterech formularzach.
+    <code>rodoConsent</code> pochodzi obecnie z <strong>własnego, odrębnego pola zgody</strong>,
+    a oświadczenie o prawdziwości danych trafia do pola <code>truthfulnessDeclaration</code>.
+    Dodano wymagane pole wyboru zgody na przetwarzanie danych dotyczących zdrowia,
+    z odnośnikiem do polityki prywatności.
+  </div>
+
+  <div class="status-linia">
+    <strong>Drugi, głębszy wariant tego samego błędu — wykryty przy naprawie.</strong>
+    Warstwa serwerowa przyjmowała wartość domyślną <code>rodoConsent: true</code>
+    dla zgłoszeń przesłanych bez sekcji zgód (<code>patientController.js:22</code> i
+    <code>:224</code>). Zgłoszenie bez żadnych zgód zapisywało się więc jako zgłoszenie
+    ze zgodą RODO — niezależnie od poprawek po stronie formularzy. Wartość domyślną zmieniono
+    na <code>false</code>: brak przesłanej zgody nie może oznaczać zgody udzielonej.
+  </div>
+
+  <div class="uwaga">
+    <strong>Treść klauzuli wymaga zatwierdzenia przez administratora danych.</strong>
+    Zastosowano brzmienie standardowe: <em>„Wyrażam zgodę na przetwarzanie moich danych
+    dotyczących zdrowia w celu udzielenia świadczenia zdrowotnego, zgodnie z Polityką
+    prywatności”</em>. W kodzie każdego formularza umieszczono adnotację wskazującą,
+    że treść podlega zatwierdzeniu. Mechanizm jest gotowy — brzmienie jest do potwierdzenia.
+  </div>
+</div>
+
+<h4>Spójność oferty i cen</h4>
+
+<div class="karta wys">
+  <h3>4.4 <span class="waga w-wys">Wysoki</span> &nbsp; Trzy różne, niespójne cenniki</h3>
+  <div class="plik">components/forms/shared.tsx:10-25 &nbsp;·&nbsp; app/consultation/page.tsx:142, 147 &nbsp;·&nbsp; app/add-medicine/[id]/payment/page.tsx:264 &nbsp;·&nbsp; components/order/OrderSummary.tsx:118</div>
+  <p>
+    Źródłem prawdy jest lista cen w <code>shared.tsx</code> (e-Recepta 59 zł, L4 79 zł,
+    psychiatra 259 zł i dalsze). Niezależnie od niej dwie ścieżki zakupowe mają ceny wpisane
+    na sztywno: <strong>89,00 zł</strong> w ścieżce konsultacji i <strong>99 PLN</strong>
+    w ścieżce zamówienia leków. Żadna z tych dwóch wartości nie występuje w publicznie
+    ogłoszonym cenniku.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> pacjent widzi na stronie głównej „od 59 zł", a przy płatności
+    kwotę 89 lub 99 zł. Rozbieżność między ceną ogłoszoną a pobraną jest ryzykiem
+    z zakresu ochrony konsumentów.
+  </div>
+  <div class="status-linia">
+    <strong>Stan częściowy — ścieżka konsultacji naprawiona.</strong> Wpisana na sztywno kwota
+    89,00 zł została zastąpiona odczytem z cennika. Strona prezentuje obecnie tę samą cenę,
+    którą naliczy serwer, i nazwę faktycznie wybranej usługi zamiast stałego napisu.
+    Usunięto również nieużywane pole <code>amount</code> przesyłane do serwera.
+  </div>
+
+  <div class="uwaga mocna">
+    <strong>Pozostaje rozbieżność MODELU cenowego — wymaga decyzji właściciela.</strong>
+    Ścieżka zamówienia leków nie zawiera po prostu innej kwoty: stosuje inny sposób
+    naliczania. Interfejs liczy <strong>49,99 zł za każdy lek</strong> plus dopłaty
+    19,99 zł i 10,00 zł, podczas gdy serwer pobiera <strong>jedną stawkę za usługę</strong>,
+    niezależną od liczby leków. Pacjent widzi więc inną kwotę, niż zostanie pobrana.
+    <br><br>
+    Ujednolicenie wymaga rozstrzygnięcia, <em>który model jest obowiązujący</em> — jest to
+    decyzja handlowa, nie techniczna. W kodzie umieszczono adnotację opisującą rozbieżność.
+  </div>
+</div>
+
+<div class="karta wys">
+  <h3>4.5 <span class="waga w-wys">Wysoki</span> &nbsp; Kafelki usług bez ceny prowadzą do formularza o innej stawce</h3>
+  <div class="plik">components/ServicesSection.tsx:15-87 &nbsp;·&nbsp; app/wypelnij-formularz/page.tsx:18-20 &nbsp;·&nbsp; components/forms/shared.tsx:16</div>
+  <p>
+    Strona główna prezentuje 13 kafelków usług — m.in. „Skierowanie na badania",
+    „Ginekologia online", „Alergie i astma", „Nadciśnienie i serce" — bez podanej ceny.
+    Formularz docelowy rozpoznaje jednak wyłącznie trzy z nich; pozostałe trafiają
+    do formularza ogólnego bez żadnego komunikatu.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> kafelek „Leki psychiatryczne" nie pokazuje ceny, ale dopasowuje się
+    do pozycji cennika „psychiatr" i nalicza <strong>259 zł</strong>. Pacjent poznaje kwotę
+    dopiero przy płatności.
+  </div>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> pokazywać cenę na kafelku albo zawęzić prezentowaną ofertę
+    do usług faktycznie obsługiwanych przez formularze.
+  </div>
+</div>
+
+<div class="karta wys">
+  <h3>4.6 <span class="waga w-wys">Wysoki</span> &nbsp; Obca domena w metadanych stron produkcyjnych</h3>
+  <div class="plik">app/baza-wiedzy/[slug]/page.tsx:54, 60, 67, 81 &nbsp;·&nbsp; app/conditions/[slug]/page.tsx:30, 36, 41, 54</div>
+  <p>
+    Adres kanoniczny oraz metadane udostępniania wskazują <code>https://platforma.pl</code>
+    zamiast domeny serwisu — wartość zastępcza pozostała w kodzie produkcyjnym.
+  </p>
+  <div class="skutek">
+    <strong>Skutek:</strong> adres kanoniczny wskazujący cudzą domenę <strong>wyłącza indeksację</strong>
+    wszystkich artykułów bazy wiedzy i stron schorzeń. Udostępnienie artykułu w mediach
+    społecznościowych pokazuje obcą domenę i niedziałającą grafikę.
+  </div>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> ustawić <code>metadataBase</code> w układzie głównym
+    i usunąć wartości zastępcze. Tam też poprawić przyrostek tytułu — dziś strony
+    kończą się słowem „Platforma" zamiast nazwą marki.
+  </div>
+</div>
+
+<h4>Ustalenia średnie</h4>
+
+<div class="karta">
+  <h3>4.7 <span class="waga w-sr">Średni</span> &nbsp; Rejestracja: odnośniki prowadzą donikąd, akceptacja nie jest zapisywana</h3>
+  <div class="plik">app/register/page.tsx:214, 218, 47-53</div>
+  <p>
+    Odnośniki do regulaminu i polityki prywatności mają wartość <code>#</code>, mimo że obie
+    strony istnieją. Dodatkowo dane wysyłane przy rejestracji nie zawierają informacji
+    o akceptacji, więc po stronie serwera nie powstaje żaden jej ślad.
+  </p>
+</div>
+
+<div class="karta">
+  <h3>4.8 <span class="waga w-sr">Średni</span> &nbsp; Zapis do newslettera: bez zgody marketingowej i bez działania</h3>
+  <div class="plik">components/Footer.tsx:188-197</div>
+  <p>
+    Pole adresu nie ma powiązanej obsługi, przycisk nie ma zdarzenia, całość nie jest
+    formularzem. Kliknięcie nie wywołuje żadnej akcji. Brak zgody marketingowej
+    i odnośnika do polityki.
+  </p>
+  <div class="status-linia"><strong>Zalecenie:</strong> wdrożyć poprawnie ze zgodą wyrażaną czynnie albo usunąć.</div>
+</div>
+
+<div class="karta">
+  <h3>4.9 <span class="waga w-sr">Średni</span> &nbsp; Formularz rekrutacyjny lekarzy bez klauzuli informacyjnej</h3>
+  <div class="plik">app/dla-lekarzy/page.tsx:315-471</div>
+  <p>
+    Formularz zbiera imię, nazwisko, adres e-mail, telefon, specjalizację, opis oraz
+    <strong>plik z życiorysem</strong>. Nie zawiera klauzuli informacyjnej dla kandydatów
+    ani zgody na przetwarzanie danych w procesie rekrutacji.
+  </p>
+</div>
+
+<div class="karta">
+  <h3>4.10 <span class="waga w-sr">Średni</span> &nbsp; Dane pracodawcy zbierane obok objawów bez odrębnej zgody</h3>
+  <div class="plik">components/forms/L4Form.tsx:317-318, 327-337</div>
+  <p>
+    Formularz zwolnienia lekarskiego zbiera nazwę i NIP pracodawcy w tym samym kroku
+    co objawy, bez odrębnej zgody na przekazanie informacji podmiotowi trzeciemu.
+  </p>
+</div>
+
+<div class="karta">
+  <h3>4.11 <span class="waga w-sr">Średni</span> &nbsp; Sprzeczne dane liczbowe w materiałach marketingowych</h3>
+  <div class="plik">components/TrustStats.tsx:13, 20-21, 27-28 &nbsp;·&nbsp; components/Footer.tsx:84 &nbsp;·&nbsp; components/ReviewsSection.tsx:144</div>
+  <p>
+    Strona podaje „1 200+ zadowolonych pacjentów", a stopka — „ponad 50 000 zadowolonych
+    pacjentów"; różnica jest czterdziestokrotna i wynika najprawdopodobniej z pomylenia liczby
+    pacjentów z liczbą konsultacji. Niezależnie od tego serwis deklaruje „ponad 2000
+    zweryfikowanych opinii" i ocenę „4.9/5 w Google".
+  </p>
+  <div class="status-linia">
+    <strong>Zalecenie:</strong> ujednolicić liczby i upewnić się, że każda deklaracja ma pokrycie
+    w danych rzeczywistych. Deklaracje o zweryfikowanych opiniach i ocenie zewnętrznej
+    bez pokrycia są praktyką wprowadzającą w błąd.
+  </div>
+</div>
+
+<div class="karta">
+  <h3>4.12 <span class="waga w-sr">Średni</span> &nbsp; Brak podstawowej konfiguracji wyszukiwarek</h3>
+  <div class="plik">brak app/robots.ts, app/sitemap.ts, app/not-found.tsx &nbsp;·&nbsp; app/layout.tsx:13-20</div>
+  <ul>
+    <li>Brak pliku <code>robots.txt</code> i mapy witryny.</li>
+    <li><strong>24 z 30 stron publicznych nie ma własnych metadanych</strong> — dziedziczą jeden
+        tytuł z układu głównego, więc wyszukiwarka widzi zduplikowany tytuł dla wszystkich
+        stron ofertowych, prawnych i większości artykułów.</li>
+    <li>Brak metadanych udostępniania i adresu kanonicznego w układzie głównym.</li>
+    <li>Brak własnej strony błędu 404 — użytkownik trafia na domyślny ekran anglojęzyczny,
+        bez nagłówka i stopki serwisu.</li>
+  </ul>
+</div>
+
+<div class="karta">
+  <h3>4.13 <span class="waga w-sr">Średni</span> &nbsp; Dostępność — bariery w ścieżce zakupowej</h3>
+  <div class="plik">components/Hero.tsx:293-379 &nbsp;·&nbsp; components/forms/shared.tsx:37 &nbsp;·&nbsp; components/Header.tsx:118, 140-179 &nbsp;·&nbsp; app/globals.css:5-42</div>
+  <ul>
+    <li><strong>Pięć głównych kafelków usług na stronie głównej nie działa z klawiatury</strong> —
+        są zwykłymi blokami z obsługą kliknięcia, bez roli, kolejności fokusu i obsługi klawiszy.
+        Główna ścieżka konwersji jest zamknięta dla osób korzystających z klawiatury
+        i czytników ekranu.</li>
+    <li><strong>Około 80 wystąpień wyłączenia obrysu fokusu</strong> nadpisuje poprawny styl globalny —
+        pola formularzy zostają bez jakiegokolwiek wskazania, które z nich jest aktywne.</li>
+    <li>Etykiety pól nie są powiązane z polami w całym module formularzy — czytnik ekranu
+        nie odczyta, czego dotyczy pole.</li>
+    <li>Dwa formularze przy błędnej walidacji nie pokazują komunikatu: jeden nie reaguje wcale,
+        drugi sygnalizuje błąd wyłącznie kolorem ramki.</li>
+    <li>Cztery okna modalne bez semantyki okna dialogowego i bez pułapki fokusu.</li>
+    <li>Menu mobilne nie zamyka się po kliknięciu odnośnika na podstronach.</li>
+    <li>Kontrast poniżej wymaganego poziomu w podpisach statystyk, sekcji pytań i stopce.
+        Same kolory marki są poprawne.</li>
+  </ul>
+</div>
+
+<h4>Ustalenia niskie</h4>
+
+<div class="karta">
+  <h3>4.14 <span class="waga w-nis">Niski</span> &nbsp; Martwe elementy interfejsu widoczne dla użytkownika</h3>
+  <div class="plik">components/CategoryPills.tsx:46 &nbsp;·&nbsp; components/Footer.tsx:169, 202 &nbsp;·&nbsp; components/KnowledgeCard.tsx:66 &nbsp;·&nbsp; app/page.tsx:19-22, 52-69</div>
+  <ul>
+    <li>Przycisk „Więcej" bez obsługi kliknięcia; ikona jednego z serwisów społecznościowych
+        prowadząca donikąd; „Czytaj więcej" bez celu przy braku odnośnika artykułu.</li>
+    <li>„Czat na żywo" z opisem „dostępny 24/7" prowadzi do formularza kontaktowego,
+        przy którym zadeklarowano czas odpowiedzi „około godziny".</li>
+    <li>Pięć sekcji strony głównej jest importowanych, ale nierenderowanych — w tym sekcja
+        cennika i specjalizacji. Skutkiem jest odnośnik „Specjalizacje" w menu mobilnym,
+        który prowadzi do nieistniejącej kotwicy.</li>
+  </ul>
+</div>
+
+<div class="karta">
+  <h3>4.15 <span class="waga w-nis">Niski</span> &nbsp; Wykorzystanie szerokości ekranu i obsługa obrazów</h3>
+  <div class="plik">components/ContactSection.tsx:57 &nbsp;·&nbsp; components/HowItWorksSection.tsx:9 &nbsp;·&nbsp; components/AboutUsSection.tsx:51</div>
+  <p>
+    Kilka sekcji ogranicza szerokość treści do 80% okna, co na telefonie o szerokości 375 px
+    zostawia 268 px na treść. Jedna siatka ma stałe trzy kolumny bez wariantu mobilnego.
+    W serwisie jest 35 obrazów wstawionych z pominięciem mechanizmu optymalizacji —
+    bez nowoczesnych formatów, wariantów rozdzielczości i wymiarów zapobiegających
+    przeskokom układu.
+  </p>
+</div>
+
+<h4>Obszary sprawdzone bez ustaleń</h4>
+<table class="zwarta">
+  <tr><th style="width:30%">Obszar</th><th>Ustalenie</th></tr>
+  <tr><td>Dane rejestrowe spółki</td><td>Spójne we wszystkich czterech dokumentach prawnych — nazwa, adres, KRS, NIP, REGON, numer rejestru podmiotów leczniczych. Zero rozbieżności. <em>W stopce widnieje sam numer rejestru — warto uzupełnić o nazwę i NIP.</em></td></tr>
+  <tr><td>Dane kontaktowe</td><td>Jeden numer telefonu i jeden adres e-mail w 18 wystąpieniach, bez sprzeczności. Wartości typu „+48 123 456 789" to podpowiedzi w polach formularzy, nie dane kontaktowe.</td></tr>
+  <tr><td>Treść stron prawnych</td><td>Wszystkie cztery mają obszerną, rzeczywistą treść. Pokrywają administratora danych, podstawy prawne, prawa pacjenta, dane sprzedawcy i świadczenie usług drogą elektroniczną. <em>Wyjątek: wykaz technologii w polityce cookies jest sformułowany jako „przykładowy" zamiast faktyczny.</em></td></tr>
+  <tr><td>Skrypty śledzące przed zgodą</td><td>Nie występują — brak jakichkolwiek narzędzi analitycznych w kodzie.</td></tr>
+  <tr><td>Teksty zastępcze</td><td>Brak „Lorem ipsum", „TODO" i podobnych w stronach publicznych.</td></tr>
+  <tr><td>Odnośniki wewnętrzne</td><td>Wszystkie odnośniki statyczne prowadzą do istniejących tras; kotwice mają swoje cele. Wyjątki opisano w 4.14.</td></tr>
+  <tr><td>Opisy alternatywne obrazów</td><td>Obecne przy każdym obrazie.</td></tr>
+  <tr><td>Walidacja numeru PESEL</td><td>Poprawna — długość, cyfry, suma kontrolna i data urodzenia. <em>Uwaga: numer jest przesyłany dwukrotnie w tym samym żądaniu — zbędne powielenie danych wrażliwych.</em></td></tr>
+  <tr><td>Tabele w dokumentach</td><td>Poprawnie objęte przewijaniem poziomym.</td></tr>
+</table>
+
+<div class="uwaga">
+  <strong>Martwy kod wart wykorzystania.</strong> Komponent
+  <code>components/patient/PatientForm.tsx</code> (605 wierszy) nie jest nigdzie używany,
+  a jest jedynym formularzem w projekcie o poprawnej strukturze zgód — z rozdzieloną zgodą
+  RODO, oświadczeniem o prawdziwości danych i odrębną zgodą marketingową. Warto wykorzystać
+  go jako wzorzec przy naprawie ustaleń 4.2 i 4.3, a następnie usunąć.
+</div>
+
+<h2 class="nowa">5. Weryfikacja poprzednich napraw</h2>
+
+<p>
+  Sprawdzono, czy zabezpieczenia wprowadzone po audycie z 20.07.2026 nadal obowiązują.
+  Wszystkie wymienione niżej naprawy <strong>utrzymują się</strong>.
+</p>
+
+<table>
+  <tr><th style="width:30%">Obszar</th><th>Stan</th></tr>
+  <tr><td>Cennik po stronie serwera</td><td>Kwota z żądania klienta nie jest odczytywana w żadnej z pięciu ścieżek płatności. <em>(Zastrzeżenie: nazwa usługi nadal pochodzi od klienta — ustalenie 3.1.)</em></td></tr>
+  <tr><td>Podpis powiadomienia bramki</td><td>Obowiązkowy; brak sekretu uniemożliwia obsługę. Podpis liczony na treści surowej.</td></tr>
+  <tr><td>Idempotencja opłacenia</td><td>Wymuszona warunkiem zapytania we wszystkich gałęziach — powtórzone zdarzenie nie cofa stanu ani nie zużywa kodu ponownie.</td></tr>
+  <tr><td>Podpisane odnośniki ponowienia płatności</td><td>HMAC-SHA256, sekret obowiązkowy, porównanie w czasie stałym, termin ważności egzekwowany, zakres ograniczony do jednego zamówienia.</td></tr>
+  <tr><td>Szyfrowanie danych pacjentów</td><td>AES-256-GCM, losowy wektor inicjujący dla każdego zapisu, weryfikacja znacznika uwierzytelniającego, wersjonowanie klucza. Starszy tryb wyłącznie do odczytu.</td></tr>
+  <tr><td>Filtrowanie operatorów bazodanowych</td><td>Obejmuje treść, parametry zapytania i ścieżkę; montowane przed wszystkimi trasami; poddrzewa poza limitem głębokości są odrzucane, nie przepuszczane.</td></tr>
+  <tr><td>Nadpisywanie pól przez klienta</td><td>Brak masowego przypisania w całym kodzie. Rola, licznik użyć kodu, status płatności i kwoty nie są przyjmowane z żądań.</td></tr>
+  <tr><td>Życiorysy kandydatów</td><td>Katalog poza drzewem serwowanym statycznie; nazwa pliku generowana po stronie serwera; kontrola ścieżki przy pobieraniu. Dawne obejście przez podwójny ukośnik nie istnieje.</td></tr>
+  <tr><td>Uwierzytelnienie połączenia zdarzeniowego</td><td>Token weryfikowany, użytkownik wczytywany z bazy, rola sprawdzana. Klient nie może dołączyć do cudzego pokoju — brak obsługi żądania dołączenia po stronie klienta.</td></tr>
+  <tr><td>Losowość</td><td>Kody masowe i nazwy plików generowane źródłem kryptograficznym. Brak użycia generatora ogólnego przeznaczenia w kontekście bezpieczeństwa.</td></tr>
+  <tr><td>Wywołania systemów zewnętrznych</td><td>Adres i ścieżka pochodzą wyłącznie z konfiguracji; dane z żądań nie wpływają na host ani protokół.</td></tr>
+</table>
+
+<h2>6. Kod dodany w bieżącej iteracji</h2>
+
+<p>
+  Przegląd objął moduł firm i placówek, notatek handlowych oraz historii aktywności.
+  Wszystkie ustalenia naprawiono w trakcie audytu.
+</p>
+
+<div class="karta ok">
+  <h3>6.1 <span class="waga w-sr">Średni</span> &nbsp; Kontrola własności notatki nigdy nie przechodziła <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">controllers/companyController.js:320, 355</div>
+  <p>
+    Kod odwoływał się do <code>req.user._id</code>, podczas gdy warstwa uwierzytelniania
+    udostępnia identyfikator w polu <code>id</code>. Skutkiem było przerwanie zapisu notatki
+    błędem przy każdym wywołaniu oraz trwale negatywny wynik kontroli własności przy usuwaniu.
+    Kontrola zawodziła w stronę bezpieczną, ale konstrukcja z opcjonalnym wywołaniem maskowała
+    dokładnie ten warunek, który miała wykrywać.
+  </p>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> ujednolicono odwołania; usunięto opcjonalne wywołanie, aby brak
+    autora notatki powodował błąd zamiast cichego pominięcia kontroli.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>6.2 <span class="waga w-sr">Średni</span> &nbsp; Ryzyko zapisu danych zagnieżdżonych do historii aktywności <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">services/auditService.js</div>
+  <p>
+    Funkcja porównująca stan encji serializowała wartości złożone w całości, a lista pól
+    wrażliwych obejmuje wyłącznie klucze najwyższego poziomu. Zastosowanie tej funkcji do encji
+    zawierającej dane pacjenta zapisałoby je w dzienniku czytelnym dla administratora.
+  </p>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> wartości złożone zapisywane są jako znacznik zmiany zamiast pełnej
+    treści; dodano opcjonalną białą listę pól dla encji z danymi wrażliwymi. Zachowanie
+    zweryfikowano testem.
+  </div>
+</div>
+
+<div class="karta ok">
+  <h3>6.3 <span class="waga w-nis">Niski</span> &nbsp; Zmiana handlowca zrywała ciągłość historii przypisań <span class="waga w-ok">Naprawione</span></h3>
+  <div class="plik">controllers/companyController.js — aktualizacja firmy</div>
+  <p>
+    Zmiana przypisanego przedstawiciela nie domykała otwartego wpisu historii, przez co
+    rozliczenie wsteczne przypisałoby obrót nowego przedstawiciela poprzedniemu. Ustalenie
+    dotyczy integralności rozliczeń, nie bezpieczeństwa.
+  </p>
+  <div class="status-linia">
+    <strong>Naprawa:</strong> aktualizacja domyka otwarty wpis i otwiera nowy, zgodnie ze wzorcem
+    zastosowanym w istniejącej operacji przeniesienia placówki.
+  </div>
+</div>
+
+<h2>7. Uwagi organizacyjne</h2>
+
+<p>
+  Poniższe nie są podatnościami, ale wpływają na bezpieczeństwo eksploatacji.
+</p>
+
+<ul>
+  <li>
+    <strong>Roli handlowca nie dało się nadać przez interfejs</strong>
+    <span class="waga w-ok">Naprawione</span>. Operacja zmiany roli dopuszczała wyłącznie
+    wartości <code>administrator</code>, <code>doctor</code> i <code>user</code>, mimo że model
+    przewiduje także <code>sales</code>. Skutek był odwrotny do zamierzonego: rola powstała po to,
+    by ograniczyć dostęp do dokumentacji medycznej, ale w praktyce handlowiec otrzymywał
+    uprawnienia administratora. Wartość <code>sales</code> została dodana, a każda zmiana roli
+    jest odtąd rejestrowana w historii aktywności.
+  </li>
+  <li>
+    <strong>Historia aktywności obejmuje obecnie cztery moduły</strong>
+    <span class="waga w-ok">Naprawione</span>. Poza modułem firm rejestrowane są: tworzenie,
+    zmiana i usunięcie kodów rabatowych, zmiany danych lekarzy wraz z liczbą zgłoszeń
+    przeniesionych do koszyka ogólnego przy usunięciu, zmiany statusu zgłoszeń oraz zmiany
+    uprawnień użytkowników.
+    <br>
+    <strong>Ochrona danych w logu:</strong> przy zgłoszeniach zapisywana jest wyłącznie zmiana
+    statusu i sam fakt dopisania notatki — treść notatki lekarza jest opisem stanu zdrowia
+    i do historii nie trafia. Etykietą wpisu jest numer zamówienia, nigdy dane pacjenta.
+    Przy kodach rabatowych pomijana jest historia wykorzystań, która zaśmiecałaby log.
+  </li>
+  <li>
+    <strong>Handlowiec tworzy kody rabatowe bez ograniczenia wartości.</strong> Rola pozwala
+    utworzyć i edytować kod, także stuprocentowy i bez limitu użyć, ale nie pozwala go usunąć.
+    Warto potwierdzić, że jest to zamierzone. Tworzenie kodów jest już objęte historią aktywności.
+  </li>
+</ul>
+
+<div class="stopka">
+  Audyt bezpieczeństwa i stron — lekarzeiterapeuci.pl
+</div>

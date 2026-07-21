@@ -1,0 +1,38 @@
+# Co NIE trafia do obrazu kontenera.
+#
+# Docker NIE czyta .gitignore - to osobny mechanizm. Bez tego pliku instrukcja
+# `COPY . .` w Dockerfile kopiuje caly katalog roboczy.
+
+# ---------------------------------------------------------------------------
+# SEKRETY
+# ---------------------------------------------------------------------------
+# Warstwa prezentacji korzysta wylacznie ze zmiennych NEXT_PUBLIC_*, ktore sa
+# jawne z zalozenia. Mimo to plik .env ze stacji roboczej moze zawierac wartosci
+# skopiowane z konfiguracji backendu - wykluczamy bezwarunkowo.
+.env
+.env.*
+
+# ---------------------------------------------------------------------------
+# ZALEZNOSCI I WYNIKI BUDOWANIA
+# ---------------------------------------------------------------------------
+# Instalowane i budowane wewnatrz obrazu. Bez tego wpisu `COPY . .` wykonywane
+# PO instalacji nadpisuje swiezo zainstalowane moduly kopia ze stacji roboczej,
+# zbudowana byc moze pod inny system operacyjny.
+node_modules/
+.next/
+tsconfig.tsbuildinfo
+npm-debug.log*
+
+# ---------------------------------------------------------------------------
+# HISTORIA I NARZEDZIA
+# ---------------------------------------------------------------------------
+.git/
+.gitignore
+.vscode/
+
+# Dokumentacja - nieuzywana ani przy budowaniu, ani w czasie pracy.
+*.md
+
+# Pliki budowania samego obrazu
+Dockerfile
+.dockerignore
