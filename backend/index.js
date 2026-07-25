@@ -21,10 +21,15 @@ const paymentRouter = require('./routes/payment');
 const contactRouter = require('./routes/contact');
 const discountRouter = require('./routes/discount');
 const salesStructureRouter = require('./routes/salesStructure');
+const affiliateRouter = require('./routes/affiliate');
+const skierowaniaRouter = require('./routes/skierowania');
+const jednostkiRouter = require('./routes/jednostki');
 const companiesRouter = require('./routes/companies');
 const activityRouter = require('./routes/activity');
 const dashboardRouter = require('./routes/dashboard');
 const voipRouter = require('./routes/voip');
+const umowyRouter = require('./routes/umowy');
+const influencersRouter = require('./routes/influencers');
 
 const app = express();
 const server = http.createServer(app);
@@ -106,6 +111,9 @@ mongoose.connection.on('connected', () => {
   } else {
     console.warn('Payment reminders disabled: EMAIL_USER is not configured');
   }
+
+  // Monitor braku reakcji lekarza -> pilne powiadomienie do administratora.
+  require('./services/escalationService').start(app);
 });
 
 mongoose.connection.on('error', (err) => {
@@ -173,6 +181,12 @@ app.set('notifyDoctor', (doctorUserId, submissionData) => {
   io.to(`doctor:${doctorUserId}`).emit('new_submission', submissionData);
 });
 
+// Pilne powiadomienie dla wszystkich zalogowanych administratorow (pokoj 'admins').
+// Uzywane m.in. przez monitor braku reakcji lekarza (escalationService).
+app.set('notifyAdmins', (data) => {
+  io.to('admins').emit('urgent_submission', data);
+});
+
 // Zyciorysy kandydatow lezą w private-uploads/ - poza katalogiem serwowanym
 // statycznie - i sa wydawane wylacznie przez GET /api/doctor/applications/:id/cv.
 //
@@ -211,10 +225,15 @@ app.use('/api/payments', paymentRouter);
 app.use('/api/contact', contactRouter);
 app.use('/api/discounts', discountRouter);
 app.use('/api/sales-structure', salesStructureRouter);
+app.use('/api/affiliate', affiliateRouter);
+app.use('/api/skierowania', skierowaniaRouter);
+app.use('/api/jednostki', jednostkiRouter);
 app.use('/api/companies', companiesRouter);
 app.use('/api/activity', activityRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/voip', voipRouter);
+app.use('/api/umowy', umowyRouter);
+app.use('/api/influencers', influencersRouter);
 
 app.get('/health', (req, res) => {
   res.json({

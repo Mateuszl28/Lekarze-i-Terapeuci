@@ -10,6 +10,12 @@ router.get('/available-slots', doctorController.getAvailableSlots);
 router.post('/apply', cvUpload, doctorController.submitApplication);
 
 router.get('/my-submissions/stats', auth, isDoctorOrAdmin, doctorController.getMyStats);
+
+// Wlasny profil lekarza (panel /panel-lekarza). Przed trasami z :userId, zeby
+// "me" nie zostalo potraktowane jako identyfikator.
+router.get('/me', auth, isDoctorOrAdmin, doctorController.getMyProfile);
+router.put('/me', auth, isDoctorOrAdmin, doctorController.updateMyProfile);
+router.get('/settlements', auth, isDoctorOrAdmin, doctorController.getMySettlements);
 router.get('/my-submissions', auth, isDoctorOrAdmin, doctorController.getMySubmissions);
 router.post('/my-submissions/:id/release', auth, isDoctorOrAdmin, doctorController.releaseSubmission);
 

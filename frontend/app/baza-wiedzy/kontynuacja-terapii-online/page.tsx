@@ -18,9 +18,16 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 
 export const metadata: Metadata = {
-  title: "Kontynuacja terapii bez wychodzenia z domu | Platforma",
+  title: "Kontynuacja terapii bez wychodzenia z domu",
   description: "Bezpieczne przedłużenie leczenia dla osób przewlekle chorych. Zamów e-receptę na leki stałe online.",
   keywords: ["kontynuacja terapii", "przedłużenie recepty", "choroby przewlekłe", "recepta online"],
+  alternates: { canonical: "/baza-wiedzy/kontynuacja-terapii-online" },
+  openGraph: {
+    title: "Kontynuacja terapii bez wychodzenia z domu | Lekarze i Terapeuci",
+    description: "Bezpieczne przedłużenie leczenia i e-recepta na leki stałe online.",
+    type: "article",
+    url: "/baza-wiedzy/kontynuacja-terapii-online",
+  },
 };
 
 export default function TherapyContinuationPage() {

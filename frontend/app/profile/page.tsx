@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import AffiliatePanel from '@/components/AffiliatePanel';
+import UmowyPanel from '@/components/UmowyPanel';
+import UstawieniaKonta from '@/components/UstawieniaKonta';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -214,6 +217,15 @@ export default function ProfilePage() {
             )}
           </div>
         </div>
+
+        {/* Program poleceń (afiliacyjny) */}
+        <AffiliatePanel />
+
+        {/* Umowy i dokumenty wgrane przez administratora */}
+        <UmowyPanel />
+
+        {/* Ustawienia konta (zmiana hasła) */}
+        <UstawieniaKonta />
 
         {}
         <div className="mb-8">

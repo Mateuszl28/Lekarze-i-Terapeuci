@@ -27,7 +27,7 @@ const komunikat = (sekundy) => ({
 /** Logowanie i rejestracja - najczestszy cel prob odgadniecia hasla. */
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: false,
   // Udane logowanie nie powinno zuzywac limitu - inaczej osoba pracujaca

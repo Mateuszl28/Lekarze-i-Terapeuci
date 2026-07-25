@@ -20,7 +20,8 @@ import {
   SubmitBtn,
   FormNote,
   useAuthPrefill,
-  DiscountSection
+  DiscountSection,
+  getReferralCodeFromClient
 } from "./shared";
 
 export function L4Form() {
@@ -49,6 +50,7 @@ export function L4Form() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [discountCode, setDiscountCode] = useState("");
   const [finalAmount, setFinalAmount] = useState(0);
+  const [refCode] = useState(getReferralCodeFromClient);
 
   const isLoggedIn = useAuthPrefill({ setFullName, setEmail, setPhone, setPesel });
   const searchParams = useSearchParams();
@@ -164,7 +166,7 @@ export function L4Form() {
           serviceType: type,
           patientFirstName: firstName, patientLastName: lastName,
           patientPesel: pesel, patientPhone: phone, patientEmail: email, patientAddress: address,
-          postalCode, city,
+          patientPostalCode: postalCode, patientCity: city,
           specialization: specialization || null,
           employerName, employerNIP,
           symptoms, symptomsFrom, ableToWork: ableToWork === "Tak", daysNeeded: parseInt(daysNeeded),
@@ -426,10 +428,11 @@ export function L4Form() {
         </div>
       )}
 
-      <DiscountSection 
+      <DiscountSection
         baseAmount={amount}
         serviceType={type}
-        
+        initialCode={refCode}
+        disabled={!fullName.trim() || !pesel.trim() || !phone.trim() || !email.trim() || !address.trim() || !/^\d{2}-\d{3}$/.test(postalCode.trim()) || !city.trim()}
         onDiscountApplied={(code, newAmount) => {
           setDiscountCode(code);
           setFinalAmount(newAmount);

@@ -2,10 +2,13 @@ import { faqData } from "@/app/data/faqData";
 import FAQItem from "./FAQItem";
 import { HelpCircle, MessageCircle, Mail, Headphones, MessageSquare } from "lucide-react";
 import Link from "next/link";
+import JsonLd from "./JsonLd";
+import { faqJsonLd } from "@/lib/schema";
 
 export default function FAQSection() {
   return (
     <section id="faq" className="bg-gradient-to-b from-white via-[#FCFDFD] to-white py-20 scroll-mt-20 relative overflow-hidden" aria-labelledby="faq-section-title">
+      <JsonLd data={faqJsonLd(faqData)} />
       
       {}
       <div className="absolute top-12 left-10 text-emerald-100 text-3xl font-extrabold select-none pointer-events-none hidden lg:block">+</div>

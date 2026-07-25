@@ -5,6 +5,7 @@ import { User, ClipboardList, Calendar, ShieldCheck, Video, Phone, Loader2, User
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { validatePESEL } from "@/app/utils/pesel-validator";
+import { serviceTheme } from "@/app/utils/serviceTheme";
 import {
   API_URL,
   getServicePriceAndType,
@@ -19,7 +20,11 @@ import {
   SubmitBtn,
   FormNote,
   useAuthPrefill,
-  DiscountSection
+  DiscountSection,
+  getReferralCodeFromClient,
+  AddressFields,
+  emptyAddress,
+  validateAddress
 } from "./shared";
 
 export function KonsultacjaForm() {
@@ -29,6 +34,7 @@ export function KonsultacjaForm() {
   const [birthDate, setBirthDate] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [address, setAddress] = useState(emptyAddress);
   const [symptoms, setSymptoms] = useState("");
   const [symptomsFrom, setSymptomsFrom] = useState("");
   const [takingMeds, setTakingMeds] = useState("Nie");
@@ -45,6 +51,8 @@ export function KonsultacjaForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [discountCode, setDiscountCode] = useState("");
   const [finalAmount, setFinalAmount] = useState(0);
+  // Kod polecajacy z linku/pamieci - wstepnie wypelnia pole rabatu (10%).
+  const [refCode] = useState(getReferralCodeFromClient);
 
   
   const [appointmentDate, setAppointmentDate] = useState("");
@@ -59,6 +67,9 @@ export function KonsultacjaForm() {
   const searchParams = useSearchParams();
   const serviceParam = searchParams?.get("service");
   const { amount, type } = getServicePriceAndType(serviceParam, "Konsultacja lekarska");
+  // Kolor calego formularza dobrany z uslugi (jak na stronie glownej) - np.
+  // "Tabletka dzien po" jest rozowa, wiec formularz tez jest rozowy.
+  const theme = serviceTheme(serviceParam);
 
   React.useEffect(() => {
     setFinalAmount(amount);
@@ -146,6 +157,8 @@ export function KonsultacjaForm() {
       newErrors.accountPassword = "Hasło musi mieć co najmniej 6 znaków.";
     }
 
+    Object.assign(newErrors, validateAddress(address));
+
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       
@@ -167,7 +180,7 @@ export function KonsultacjaForm() {
           serviceType: type,
           patient: {
             firstName, lastName, pesel, phone, email, birthDate,
-            contact: { firstName, lastName, pesel, phone, email, birthDate }
+            contact: { firstName, lastName, pesel, phone, email, birthDate, ...address }
           },
           medicalInfo: {
             symptoms, symptomsFrom,
@@ -213,7 +226,7 @@ export function KonsultacjaForm() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {}
         <div>
-          <SectionHeader icon={User} title="Dane pacjenta" color="bg-[#147A60]" />
+          <SectionHeader icon={User} title="Dane pacjenta" accent={theme.color} />
           <div className="space-y-3">
             <div>
               <label className={labelCls}>Imię i nazwisko <span className="text-red-500">*</span></label>
@@ -285,12 +298,17 @@ export function KonsultacjaForm() {
               />
               {errors.email && <p className="text-xs text-red-500 font-medium mt-1">{errors.email}</p>}
             </div>
+
+            <div className="pt-2 border-t border-slate-100">
+              <label className={labelCls}>Adres pacjenta</label>
+              <AddressFields address={address} setAddress={setAddress} errors={errors} />
+            </div>
           </div>
         </div>
 
         {}
         <div>
-          <SectionHeader icon={ClipboardList} title="Opis problemu" color="bg-[#147A60]" />
+          <SectionHeader icon={ClipboardList} title="Opis problemu" accent={theme.color} />
           <div className="space-y-3">
             <div><label className={labelCls}>Jakie są objawy?</label><textarea className={textareaCls} rows={3} placeholder="Opisz swoje objawy" value={symptoms} onChange={e => setSymptoms(e.target.value)} /></div>
             <div><label className={labelCls}>Od kiedy występują objawy?</label><input type="date" className={inputCls} value={symptomsFrom} onChange={e => setSymptomsFrom(e.target.value)} /></div>
@@ -309,7 +327,7 @@ export function KonsultacjaForm() {
 
         {}
         <div>
-          <SectionHeader icon={Calendar} title="Terminarz i Lekarz" color="bg-[#147A60]" />
+          <SectionHeader icon={Calendar} title="Terminarz i Lekarz" accent={theme.color} />
           <div className="space-y-3">
             <div>
               <label className={labelCls}>Wybierz specjalizację lekarza (opcjonalnie)</label>
@@ -342,11 +360,11 @@ export function KonsultacjaForm() {
                 {loadingSlots ? (
                   <div className="flex items-center gap-2 text-[11px] text-slate-500"><Loader2 className="w-3 h-3 animate-spin" /> Szukanie wolnych terminów...</div>
                 ) : slotsData ? (
-                  <div className="p-3 bg-[#EAF3F0] border border-[#D5EAE6] rounded-lg">
+                  <div className="p-3 border rounded-lg" style={{ backgroundColor: theme.bg, borderColor: theme.color + "33" }}>
                     {slotsData.doctorName ? (
                       <div className="mb-2">
-                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900"><UserCheck className="w-4 h-4 text-[#147A60]" /> Dostępny specjalista</div>
-                        {slotsData.doctorSpecializations && slotsData.doctorSpecializations.length > 0 && <div className="text-[10px] text-[#147A60] mt-0.5">{slotsData.doctorSpecializations.join(", ")}</div>}
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900"><UserCheck className="w-4 h-4" style={{ color: theme.color }} /> Dostępny specjalista</div>
+                        {slotsData.doctorSpecializations && slotsData.doctorSpecializations.length > 0 && <div className="text-[10px] mt-0.5" style={{ color: theme.color }}>{slotsData.doctorSpecializations.join(", ")}</div>}
                       </div>
                     ) : <div className="text-[11px] text-orange-700 mb-2">{slotsData.message || 'Brak lekarzy w tym dniu.'}</div>}
                     
@@ -375,12 +393,18 @@ export function KonsultacjaForm() {
             <div>
               <label className={labelCls}>Sposób konsultacji</label>
               <div className="flex gap-2">
-                <label className={`flex-1 flex flex-col items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-all ${consultationMethod === "video" ? "border-[#147A60] bg-[#EAF3F0] text-[#147A60]" : "border-slate-100 hover:border-slate-200"}`}>
+                <label
+                  className={`flex-1 flex flex-col items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-all ${consultationMethod === "video" ? "" : "border-slate-100 hover:border-slate-200"}`}
+                  style={consultationMethod === "video" ? { borderColor: theme.color, backgroundColor: theme.bg, color: theme.color } : undefined}
+                >
                   <input type="radio" name="c_method" className="hidden" checked={consultationMethod === "video"} onChange={() => setConsultationMethod("video")} />
                   <Video className="w-5 h-5" />
                   <span className="text-[11px] font-bold">Wideo</span>
                 </label>
-                <label className={`flex-1 flex flex-col items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-all ${consultationMethod === "audio" ? "border-[#147A60] bg-[#EAF3F0] text-[#147A60]" : "border-slate-100 hover:border-slate-200"}`}>
+                <label
+                  className={`flex-1 flex flex-col items-center gap-2 p-3 rounded-xl border-2 cursor-pointer transition-all ${consultationMethod === "audio" ? "" : "border-slate-100 hover:border-slate-200"}`}
+                  style={consultationMethod === "audio" ? { borderColor: theme.color, backgroundColor: theme.bg, color: theme.color } : undefined}
+                >
                   <input type="radio" name="c_method" className="hidden" checked={consultationMethod === "audio"} onChange={() => setConsultationMethod("audio")} />
                   <Phone className="w-5 h-5" />
                   <span className="text-[11px] font-bold">Audio</span>
@@ -392,7 +416,7 @@ export function KonsultacjaForm() {
 
         {}
         <div>
-          <SectionHeader icon={ShieldCheck} title="Zgody" color="bg-[#147A60]" />
+          <SectionHeader icon={ShieldCheck} title="Zgody" accent={theme.color} />
           <div className="space-y-3">
             {/* TRESC KLAUZULI WYMAGA ZATWIERDZENIA PRZEZ ADMINISTRATORA DANYCH. */}
             <ConsentCheckbox id="k_c0" checked={consentRodo} onChange={v => {
@@ -410,7 +434,7 @@ export function KonsultacjaForm() {
             <ConsentCheckbox id="k_c2" checked={consentTerms} onChange={v => {
               setConsentTerms(v);
               if (errors.consentTerms) setErrors(prev => { const n = {...prev}; delete n.consentTerms; return n; });
-            }}>Akceptuję <Link href="/regulamin" className="text-[#147A60] underline">regulamin i politykę prywatności</Link> <span className="text-red-500">*</span></ConsentCheckbox>
+            }}>Akceptuję <Link href="/regulamin" className="underline" style={{ color: theme.color }}>regulamin i politykę prywatności</Link> <span className="text-red-500">*</span></ConsentCheckbox>
             {errors.consentTerms && <p className="text-xs text-red-500 font-medium mt-0.5">{errors.consentTerms}</p>}
 
             <ConsentCheckbox id="k_c3" checked={consentContact} onChange={setConsentContact}>Wyrażam zgodę na kontakt telefoniczny lub online</ConsentCheckbox>
@@ -443,17 +467,19 @@ export function KonsultacjaForm() {
         </div>
       )}
 
-      <DiscountSection 
+      <DiscountSection
         baseAmount={amount}
         serviceType={type}
-        
+        accent={theme.color}
+        initialCode={refCode}
+        disabled={!fullName.trim() || !pesel.trim() || !phone.trim() || !email.trim() || Object.keys(validateAddress(address)).length > 0}
         onDiscountApplied={(code, newAmount) => {
           setDiscountCode(code);
           setFinalAmount(newAmount);
-        }} 
+        }}
       />
 
-      <SubmitBtn label="PRZEJDŹ DO PŁATNOŚCI" color="bg-[#147A60] hover:bg-[#064743]" loading={loading} />
+      <SubmitBtn label="PRZEJDŹ DO PŁATNOŚCI" accent={theme.color} loading={loading} />
       <FormNote />
     </form>
   );

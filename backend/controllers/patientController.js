@@ -4,6 +4,7 @@ const { validatePESEL } = require('../utils/peselValidator');
 const Stripe = require('stripe');
 const emailService = require('../services/emailService');
 const { assignBestDoctor } = require('./doctorController');
+const routingService = require('../services/routingService');
 const DiscountCode = require('../models/DiscountCode');
 
 const stripeSecret = process.env.STRIPE_SECRET_KEY;
@@ -76,9 +77,19 @@ exports.createSubmission = async (req, res) => {
     const encryptedData = encryptObject({ ...normalizedPatient, medical: medicalInfo || normalizedPatient.medical || {} });
     const encryptedMedicalInfo = medicalInfo ? encryptObject(medicalInfo) : null;
 
+    // Routing po slowach substytutach (jednostki): jesli tekst pacjenta (wybrana
+    // specjalizacja lub opis objawow) pasuje do jednostki, kierujemy zgloszenie na
+    // przypisana jej specjalizacje. Bez zdefiniowanych jednostek routing dziala jak dotad.
+    let effectiveSpecialization = specialization || null;
+    try {
+      const routingText = [specialization, req.body.symptomsDescription, req.body.symptoms, medicalInfo && medicalInfo.symptoms].filter(Boolean).join(' ');
+      const resolved = await routingService.resolveSpecialization(routingText);
+      if (resolved) effectiveSpecialization = resolved;
+    } catch (e) { /* brak jednostek albo blad - routing bez zmian */ }
+
     let assignedDoctorId = null;
     try {
-      const bestDoctor = await assignBestDoctor({ specialization: specialization || null, appointmentDate: appointmentDate || new Date(), appointmentTime: appointmentTime || null });
+      const bestDoctor = await assignBestDoctor({ specialization: effectiveSpecialization, appointmentDate: appointmentDate || new Date(), appointmentTime: appointmentTime || null });
       if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId;
     } catch (err) { console.error('Doctor assignment failed:', err.message); }
 
@@ -126,7 +137,7 @@ exports.createSubmission = async (req, res) => {
       submissionDate: submissionDate || new Date(), paymentStatus: 'created',
       appointmentDate: appointmentDate || null, appointmentTime: appointmentTime || null, consultationMethod: consultationMethod || null,
       assignedAdminId: assignedDoctorId, assignedAt: assignedDoctorId ? new Date() : null,
-      specialization: specialization || null,
+      specialization: effectiveSpecialization,
     });
 
     const patientEmail = normalizedPatient.contact?.email;
@@ -201,6 +212,14 @@ exports.createSubmission = async (req, res) => {
 exports.createMedicalLeaveSubmission = async (req, res) => {
   try {
     const payload = req.body || {};
+
+    // Routing po slowach substytutach (jednostki) - jak w createSubmission.
+    let effectiveSpecialization = payload.specialization || null;
+    try {
+      const routingText = [payload.specialization, payload.symptoms, payload.diagnosis].filter(Boolean).join(' ');
+      const resolved = await routingService.resolveSpecialization(routingText);
+      if (resolved) effectiveSpecialization = resolved;
+    } catch (e) { /* routing bez zmian */ }
     if (!payload.patientFirstName || !payload.patientLastName) return res.status(400).json({ success: false, message: 'Required patient fields missing' });
     const discountCode = payload.discountCode;
 
@@ -254,7 +273,7 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
     }
 
     let assignedDoctorId = null;
-    try { const bestDoctor = await assignBestDoctor({ specialization: payload.specialization || null, appointmentDate: payload.appointmentDate || new Date(), appointmentTime: payload.appointmentTime || null }); if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId; } catch (err) { console.error(err.message); }
+    try { const bestDoctor = await assignBestDoctor({ specialization: effectiveSpecialization, appointmentDate: payload.appointmentDate || new Date(), appointmentTime: payload.appointmentTime || null }); if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId; } catch (err) { console.error(err.message); }
 
     let finalUserId = req.user?.id || null;
     if (payload.consent?.createAccount && payload.accountPassword && !finalUserId) {
@@ -302,7 +321,7 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
       submissionDate: new Date(), paymentStatus: 'created',
       appointmentDate: appointmentDateValue, appointmentTime: payload.appointmentTime || null, consultationMethod: payload.consultationMethod || null,
       assignedAdminId: assignedDoctorId, assignedAt: assignedDoctorId ? new Date() : null,
-      specialization: payload.specialization || null,
+      specialization: effectiveSpecialization,
     });
 
     const patientEmail = normalizedPatient.contact?.email;
@@ -447,6 +466,26 @@ exports.createPaymentSessionForSubmission = async (req, res) => {
   } catch (error) { console.error('Payment session error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
+// Zakres transakcji handlowca: kody rabatowe przypisane do jego placowek.
+// Dyrektor obejmuje placowki wszystkich swoich przedstawicieli. Pusta lista =
+// handlowiec bez przypisanych placowek nie widzi zadnych transakcji.
+async function salesOwnCodes(userId) {
+  const SalesMember = require('../models/SalesMember');
+  const Placowka = require('../models/Placowka');
+  const DiscountCode = require('../models/DiscountCode');
+  const me = await SalesMember.findOne({ user: userId }).select('_id level');
+  if (!me) return [];
+  let acquirerIds = [me._id];
+  if (me.level === 'director') {
+    const reps = await SalesMember.find({ parent: me._id }).select('_id');
+    acquirerIds = acquirerIds.concat(reps.map(r => r._id));
+  }
+  const placowki = await Placowka.find({ acquiredBy: { $in: acquirerIds } }).select('_id');
+  if (!placowki.length) return [];
+  const codes = await DiscountCode.find({ placowka: { $in: placowki.map(p => p._id) } }).select('code');
+  return codes.map(c => c.code);
+}
+
 exports.getSubmissions = async (req, res) => {
   try {
     const {
@@ -455,6 +494,12 @@ exports.getSubmissions = async (req, res) => {
     } = req.query;
     const query = {};
     const isSales = req.user?.role === 'sales';
+
+    // Handlowiec widzi tylko SWOJE transakcje (z kodow przypisanych do jego placowek).
+    if (isSales) {
+      const codes = await salesOwnCodes(req.user.id);
+      query.discountCode = { $in: codes };
+    }
 
     if (status && ['pending', 'reviewed', 'completed', 'cancelled'].includes(status)) query.status = status;
 
@@ -549,7 +594,7 @@ exports.getSubmissions = async (req, res) => {
 exports.getMySubmissions = async (req, res) => {
   try {
     const submissions = await PatientSubmission.find({ userId: req.user.id }).sort({ submittedAt: -1 }).limit(100);
-    return res.json({ success: true, data: { submissions: submissions.map(sub => ({ id: sub._id, submissionType: sub.submissionType, status: sub.status, submittedAt: sub.submittedAt, medicinesCount: sub.medicines?.length || 0, isRead: sub.isRead, adminNotes: sub.adminNotes, paymentStatus: sub.paymentStatus })) } });
+    return res.json({ success: true, data: { submissions: submissions.map(sub => ({ id: sub._id, submissionType: sub.submissionType, serviceType: sub.serviceType, status: sub.status, submittedAt: sub.submittedAt, medicinesCount: sub.medicines?.length || 0, isRead: sub.isRead, adminNotes: sub.adminNotes, paymentStatus: sub.paymentStatus })) } });
   } catch (error) { console.error('Get my submissions error:', error); return res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -565,6 +610,11 @@ exports.getTransactionSummary = async (req, res) => {
     const { dateFrom, dateTo, includeTest } = req.query;
 
     const match = {};
+    // Handlowiec: podsumowanie tylko z jego transakcji (kody jego placowek).
+    if (req.user?.role === 'sales') {
+      const codes = await salesOwnCodes(req.user.id);
+      match.discountCode = { $in: codes };
+    }
     if (includeTest !== 'true' && includeTest !== 'only') match.isTestTransaction = { $ne: true };
     if (includeTest === 'only') match.isTestTransaction = true;
 

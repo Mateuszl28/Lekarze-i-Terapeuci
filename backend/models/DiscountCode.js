@@ -117,6 +117,32 @@ const discountCodeSchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: true,
+  },
+
+  // Zatwierdzenie przez administratora. Kody tworzone przez handlowca sa domyslnie
+  // niezatwierdzone (approved:false) i nie dzialaja w checkoutcie do czasu akceptacji
+  // przez admina. Kody admina powstaja od razu zatwierdzone. Domyslnie true, zeby
+  // istniejace kody (sprzed wdrozenia) dzialaly bez zmian.
+  approved: {
+    type: Boolean,
+    default: true,
+  },
+
+  // Kody dla influencerow. Gdy influencerName jest ustawione, kod nalezy do
+  // influencera i pojawia sie w osobnej zakladce "Influencerzy" (nie w zwyklej
+  // liscie kodow). commissionRate to prowizja influencera (ulamek, np. 0.15 = 15%)
+  // liczona od obrotu z jego kodu. Sam kod dziala w kasie jak zwykly kod procentowy.
+  influencerName: {
+    type: String,
+    trim: true,
+    default: null,
+    index: true
+  },
+  commissionRate: {
+    type: Number,
+    default: null,
+    min: 0,
+    max: 1
   }
 }, {
   timestamps: true

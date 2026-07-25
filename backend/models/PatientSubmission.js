@@ -108,6 +108,14 @@ const patientSubmissionSchema = new mongoose.Schema({
     default: null
   },
 
+  // Znacznik pilnej eskalacji do administratora: ustawiany, gdy przypisany lekarz
+  // nie zareagowal na zgloszenie w wyznaczonym czasie. Zapobiega ponownemu
+  // wysylaniu tego samego alertu przy kazdym przebiegu monitora.
+  adminEscalatedAt: {
+    type: Date,
+    default: null
+  },
+
   adminNotes: {
     type: String,
     default: null

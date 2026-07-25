@@ -8,8 +8,16 @@ import AdminDoctorsManager from "./AdminDoctorsManager";
 import AdminAllSubmissions from "./AdminAllSubmissions";
 import AdminTransactions from "@/components/admin/AdminTransactions";
 import AdminDiscountCodes from "./AdminDiscountCodes";
+import AdminUsersRoles from "./AdminUsersRoles";
+import AdminUmowy from "./AdminUmowy";
+import AdminProwizje from "./AdminProwizje";
+import AdminInfluencerzy from "./AdminInfluencerzy";
+import MojePodsumowanie from "./MojePodsumowanie";
+import UstawieniaKonta from "@/components/UstawieniaKonta";
 import AdminDashboard from "./AdminDashboard";
 import AdminCompanies from "./AdminCompanies";
+import AdminSalesStructure from "./AdminSalesStructure";
+import AdminJednostki from "./AdminJednostki";
 import AdminActivity from "./AdminActivity";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -119,8 +127,8 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
   const isSales = currentUser.role === "sales";
   const canSeeSales = isAdmin || isSales;
 
-  type TabId = "dashboard" | "all" | "transactions" | "mine" | "pool" | "doctors" | "discounts" | "companies" | "activity";
-  const TABS: TabId[] = ["dashboard", "all", "transactions", "mine", "pool", "doctors", "discounts", "companies", "activity"];
+  type TabId = "dashboard" | "all" | "transactions" | "mine" | "pool" | "doctors" | "discounts" | "influencerzy" | "companies" | "structure" | "prowizje" | "jednostki" | "users" | "umowy" | "ustawienia" | "activity";
+  const TABS: TabId[] = ["dashboard", "all", "transactions", "mine", "pool", "doctors", "discounts", "influencerzy", "companies", "structure", "prowizje", "jednostki", "users", "umowy", "ustawienia", "activity"];
 
   // Zakladke mozna wskazac w adresie (?tab=transactions), dzieki czemu da sie
   // zapisac link prowadzacy wprost do transakcji albo kodow rabatowych.
@@ -149,6 +157,8 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
 
   const socketRef = useRef<Socket | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
+  // Pilne eskalacje: lekarz nie zareagowal na zgloszenie w wyznaczonym czasie.
+  const [urgentAlerts, setUrgentAlerts] = useState<any[]>([]);
 
   const fetchMyStats = useCallback(async () => {
     try {
@@ -185,6 +195,9 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
     socket.on('connect', () => { setSocketConnected(true); });
     socket.on('disconnect', () => { setSocketConnected(false); });
     socket.on('connect_error', () => { setSocketConnected(false); });
+    socket.on('urgent_submission', (data: any) => {
+      setUrgentAlerts((prev) => (prev.some(a => a.id === data.id) ? prev : [data, ...prev].slice(0, 20)));
+    });
     socket.on('new_submission', (newSub: SubmissionItem) => {
       setMySubmissions((prev) => { const exists = prev.some(s => s.id === newSub.id); return exists ? prev : [newSub, ...prev]; });
       setMyStats((prev) => ({ total: prev.total + 1, pending: newSub.status === 'pending' ? prev.pending + 1 : prev.pending, unread: prev.unread + 1 }));
@@ -263,6 +276,26 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
           </div>
         )}
 
+        {isAdmin && urgentAlerts.length > 0 && (
+          <div className="mb-6 space-y-2">
+            {urgentAlerts.map((a, i) => (
+              <div key={a.id || i} className="flex items-center justify-between gap-3 bg-red-50 border border-red-300 border-l-4 border-l-red-500 rounded-lg px-4 py-3">
+                <div className="flex items-center gap-2 text-sm text-red-800">
+                  <span className="text-lg animate-pulse">🚨</span>
+                  <span>
+                    <strong>Pilne:</strong> lekarz <strong>{a.doctorName}</strong> nie zareagował na zgłoszenie
+                    {a.patient?.firstName ? ` (${a.patient.firstName} ${a.patient.lastName})` : ""} od <strong>{a.minutesWaiting} min</strong>.
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <Link href={`/admin/submissions/${a.id}`} className="text-xs font-bold text-red-700 hover:underline whitespace-nowrap">Otwórz →</Link>
+                  <button onClick={() => setUrgentAlerts(prev => prev.filter(x => x.id !== a.id))} className="text-red-400 hover:text-red-600 text-sm" aria-label="Zamknij">✕</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-2 mb-6">
           {canSeeSales && <button onClick={() => setActiveTab("dashboard")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "dashboard" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Pulpit</button>}
           {canSeeSales && <button onClick={() => setActiveTab("companies")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "companies" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Firmy / Placówki</button>}
@@ -272,16 +305,32 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
           {!isSales && <button onClick={() => setActiveTab("mine")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "mine" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Moje zgłoszenia{myStats.unread > 0 && <span className="absolute -top-2 -right-2 inline-flex items-center justify-center w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full">{myStats.unread}</span>}</button>}
           {!isSales && <button onClick={() => setActiveTab("pool")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "pool" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Koszyk ogólny{poolSubmissions.length > 0 && <span className="absolute -top-2 -right-2 inline-flex items-center justify-center w-5 h-5 bg-orange-500 text-white text-[10px] font-bold rounded-full">{poolSubmissions.length}</span>}</button>}
           {isAdmin && <button onClick={() => setActiveTab("doctors")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "doctors" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Zarządzanie lekarzami</button>}
+          {canSeeSales && <button onClick={() => setActiveTab("structure")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "structure" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Handlowcy / Struktura</button>}
+          {isAdmin && <button onClick={() => setActiveTab("prowizje")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "prowizje" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Prowizje</button>}
+          {isAdmin && <button onClick={() => setActiveTab("jednostki")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "jednostki" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Jednostki / Słowa</button>}
+          {isAdmin && <button onClick={() => setActiveTab("users")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "users" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Użytkownicy / role</button>}
+          {isAdmin && <button onClick={() => setActiveTab("umowy")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "umowy" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Umowy</button>}
+          <button onClick={() => setActiveTab("ustawienia")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "ustawienia" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Ustawienia</button>
           {canSeeSales && <button onClick={() => setActiveTab("discounts")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "discounts" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Kody rabatowe</button>}
+          {isAdmin && <button onClick={() => setActiveTab("influencerzy")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "influencerzy" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Influencerzy</button>}
         </div>
 
-        {activeTab === "dashboard" && canSeeSales && <AdminDashboard />}
+        {activeTab === "dashboard" && canSeeSales && <>{isSales && <MojePodsumowanie />}<AdminDashboard /></>}
 
         {activeTab === "companies" && canSeeSales && <AdminCompanies isAdmin={isAdmin} />}
 
+        {activeTab === "structure" && canSeeSales && <AdminSalesStructure />}
+
+        {activeTab === "jednostki" && isAdmin && <AdminJednostki />}
+        {activeTab === "users" && isAdmin && <AdminUsersRoles currentUserId={currentUser.id} />}
+        {activeTab === "umowy" && isAdmin && <AdminUmowy />}
+        {activeTab === "ustawienia" && <UstawieniaKonta />}
+        {activeTab === "prowizje" && isAdmin && <AdminProwizje />}
+        {activeTab === "influencerzy" && isAdmin && <AdminInfluencerzy />}
+
         {activeTab === "activity" && isAdmin && <AdminActivity />}
 
-        {activeTab === "discounts" && canSeeSales && <AdminDiscountCodes />}
+        {activeTab === "discounts" && canSeeSales && <AdminDiscountCodes isAdmin={isAdmin} />}
 
         {activeTab === "doctors" && isAdmin && <AdminDoctorsManager />}
 

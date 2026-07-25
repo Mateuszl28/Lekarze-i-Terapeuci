@@ -1,5 +1,37 @@
 const DiscountCode = require('../models/DiscountCode');
 
+// Zniżka dla osoby korzystającej z kodu/linku polecającego. Kod polecający
+// (User.referralCode) dziala w kasie jak wielokrotny kod procentowy - polecony
+// dostaje ten rabat, a polecajacy osobno punkty (po oplaceniu, przez referredBy).
+const REFERRAL_DISCOUNT_PERCENT = parseInt(process.env.REFERRAL_DISCOUNT_PERCENT, 10) || 10;
+
+// Sprawdza, czy podany kod to czyjs kod polecajacy i - jesli tak - zwraca rabat
+// procentowy. Zwraca null, gdy to nie kod polecajacy (wtedy leci dalej "nie istnieje").
+async function referralDiscount(code, baseAmount, ctx) {
+  const User = require('../models/User');
+  const owner = await User.findOne({ referralCode: code }).select('_id');
+  if (!owner) return null;
+
+  // Wlasnego kodu polecajacego nie mozna uzyc na wlasne zamowienie.
+  if (ctx.userId && String(owner._id) === String(ctx.userId)) {
+    return { ok: false, message: 'Nie możesz użyć własnego kodu polecającego.' };
+  }
+
+  const discountAmount = Math.round(baseAmount * (REFERRAL_DISCOUNT_PERCENT / 100));
+  const finalAmount = Math.max(0, baseAmount - discountAmount);
+  return {
+    ok: true,
+    code,
+    discountId: null,
+    type: 'percentage',
+    value: REFERRAL_DISCOUNT_PERCENT,
+    baseAmount,
+    discountAmount,
+    finalAmount,
+    isReferral: true
+  };
+}
+
 // Logika rabatow byla wczesniej skopiowana w trzech miejscach (routes/discount.js
 // oraz dwa razy w patientController.js) i w kazdym miejscu troche inna. Tutaj jest
 // jedna implementacja, z ktorej korzysta zarowno walidacja w formularzu, jak i checkout.
@@ -24,10 +56,17 @@ async function applyDiscount(rawCode, baseAmount, ctx = {}) {
   const discount = await DiscountCode.findOne({ code });
 
   if (!discount) {
+    // Nie ma takiego kodu rabatowego - sprawdzamy jeszcze kody polecajace (10%).
+    const ref = await referralDiscount(code, baseAmount, ctx);
+    if (ref) return ref;
     return { ok: false, message: 'Podany kod rabatowy nie istnieje.' };
   }
   if (!discount.isActive) {
     return { ok: false, message: 'Ten kod rabatowy jest nieaktywny.' };
+  }
+
+  if (discount.approved === false) {
+    return { ok: false, message: 'Ten kod rabatowy nie został jeszcze zatwierdzony.' };
   }
 
   const now = new Date();

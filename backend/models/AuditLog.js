@@ -27,13 +27,13 @@ const auditLogSchema = new mongoose.Schema({
 
   action: {
     type: String,
-    enum: ['create', 'update', 'delete', 'assign', 'reassign', 'status_change', 'login', 'note_add', 'note_delete'],
+    enum: ['create', 'update', 'delete', 'assign', 'reassign', 'status_change', 'login', 'note_add', 'note_delete', 'upload'],
     required: true
   },
 
   entityType: {
     type: String,
-    enum: ['Placowka', 'DiscountCode', 'Doctor', 'PatientSubmission', 'SalesMember', 'User'],
+    enum: ['Placowka', 'DiscountCode', 'Doctor', 'PatientSubmission', 'SalesMember', 'User', 'Umowa'],
     required: true
   },
   entityId: {

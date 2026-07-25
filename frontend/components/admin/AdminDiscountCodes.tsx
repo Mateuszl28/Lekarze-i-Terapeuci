@@ -29,6 +29,7 @@ interface DiscountCode {
   minOrderAmount: number;
   redemptions?: Redemption[];
   isActive: boolean;
+  approved?: boolean;
   createdAt: string;
 }
 
@@ -58,7 +59,7 @@ const emptyForm = {
   minOrderAmount: "" as number | "",
 };
 
-export default function AdminDiscountCodes() {
+export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: boolean }) {
   const [codes, setCodes] = useState<DiscountCode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +70,38 @@ export default function AdminDiscountCodes() {
   const [form, setForm] = useState({ ...emptyForm });
   const [submitLoading, setSubmitLoading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedPool, setExpandedPool] = useState<string | null>(null);
+
+  const copyCodes = (arr: DiscountCode[]) => {
+    navigator.clipboard?.writeText(arr.map((c) => c.code).join("\n")).catch(() => {});
+    setNotice(`Skopiowano ${arr.length} ${arr.length === 1 ? "kod" : "kodów"} do schowka.`);
+    setTimeout(() => setNotice(null), 2500);
+  };
+  const togglePool = async (arr: DiscountCode[], activate: boolean) => {
+    await Promise.all(
+      arr.filter((c) => c.isActive !== activate).map((c) =>
+        fetch(`${API_URL}/api/discounts/${c._id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ isActive: activate }) }).catch(() => null)
+      )
+    );
+    setCodes((prev) => prev.map((c) => (arr.some((a) => a._id === c._id) ? { ...c, isActive: activate } : c)));
+  };
+  const deletePool = async (arr: DiscountCode[]) => {
+    const usuwalne = arr.filter((c) => c.usageCount === 0);
+    if (!usuwalne.length) { setNotice("Kody w tej puli były używane — można je tylko dezaktywować."); setTimeout(() => setNotice(null), 3000); return; }
+    if (!confirm(`Usunąć pulę? Zostanie usuniętych ${usuwalne.length} z ${arr.length} kodów (używane pomijamy).`)) return;
+    await Promise.all(usuwalne.map((c) => fetch(`${API_URL}/api/discounts/${c._id}`, { method: "DELETE", credentials: "include" }).catch(() => null)));
+    const usuniete = new Set(usuwalne.map((c) => c._id));
+    setCodes((prev) => prev.filter((c) => !usuniete.has(c._id)));
+  };
+  const approveCode = async (id: string, approve: boolean) => {
+    await fetch(`${API_URL}/api/discounts/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ approved: approve }) }).catch(() => null);
+    setCodes((prev) => prev.map((c) => (c._id === id ? { ...c, approved: approve } : c)));
+  };
+  const approvePool = async (arr: DiscountCode[]) => {
+    const pend = arr.filter((c) => c.approved === false);
+    await Promise.all(pend.map((c) => fetch(`${API_URL}/api/discounts/${c._id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ approved: true }) }).catch(() => null)));
+    setCodes((prev) => prev.map((c) => (arr.some((a) => a._id === c._id) ? { ...c, approved: true } : c)));
+  };
 
   const isEditing = editingId !== null;
   const isBulk = !isEditing && form.bulkCount > 1;
@@ -410,31 +443,96 @@ export default function AdminDiscountCodes() {
         <div className="bg-white p-12 rounded-xl shadow-sm text-center">
           <p className="text-gray-500">Brak kodów rabatowych. Kliknij „Dodaj nowy kod”, aby utworzyć pierwszy.</p>
         </div>
-      ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-gray-50 border-b border-gray-200 text-xs uppercase font-semibold text-gray-600">
-                <tr>
-                  <th className="px-6 py-4">Kod</th>
-                  <th className="px-6 py-4">Zniżka</th>
-                  <th className="px-6 py-4">Rodzaj</th>
-                  <th className="px-6 py-4">Przypisany</th>
-                  <th className="px-6 py-4">Użycia</th>
-                  <th className="px-6 py-4">Ważność</th>
-                  <th className="px-6 py-4">Status</th>
-                  <th className="px-6 py-4 text-right">Akcje</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {codes.map((code) => {
+      ) : (() => {
+        // Kody bulk (PREFIKS-XXXXXXXX) grupujemy w pule; resztę pokazujemy jako pojedyncze.
+        const BULK = /^(.+)-[A-Z0-9]{8}$/;
+        const mapa = new Map<string, DiscountCode[]>();
+        const single: DiscountCode[] = [];
+        for (const c of codes) {
+          const m = c.code.match(BULK);
+          if (m) { const k = m[1]; if (!mapa.has(k)) mapa.set(k, []); mapa.get(k)!.push(c); }
+          else single.push(c);
+        }
+        const pule = [...mapa.entries()];
+        return (
+          <div className="space-y-6">
+            {pule.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Pule kodów ({pule.length})</h3>
+                {pule.map(([prefix, arr]) => {
+                  const uzyte = arr.reduce((s, c) => s + c.usageCount, 0);
+                  const aktywne = arr.filter((c) => c.isActive).length;
+                  const oczek = arr.filter((c) => c.approved === false).length;
+                  const rozw = expandedPool === prefix;
+                  return (
+                    <div key={prefix} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                      <div className="p-4 flex flex-wrap items-center gap-x-5 gap-y-2 cursor-pointer hover:bg-gray-50/50" onClick={() => setExpandedPool(rozw ? null : prefix)}>
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-400">{rozw ? "▾" : "▸"}</span>
+                          <span className="font-mono font-bold text-gray-900">{prefix}-∗</span>
+                          <span className="px-2 py-0.5 bg-[#DAE9E6] text-[#064743] rounded-full text-xs font-semibold">{arr.length} kodów</span>
+                          {oczek > 0 && <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-xs font-semibold">{oczek} do zatwierdzenia</span>}
+                        </div>
+                        <div className="text-sm text-gray-600">Zniżka: <span className="font-medium text-gray-900">{formatValue(arr[0])}</span></div>
+                        <div className="text-sm text-gray-600">Wykorzystane: <span className="font-medium text-gray-900">{uzyte}</span></div>
+                        <div className="text-sm text-gray-600">Aktywne: <span className={`font-medium ${aktywne ? "text-green-700" : "text-gray-400"}`}>{aktywne}/{arr.length}</span></div>
+                        <div className="ml-auto flex items-center gap-2 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                          {isAdmin && oczek > 0 && <button onClick={() => approvePool(arr)} className="text-xs px-2.5 py-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium">Zatwierdź pulę</button>}
+                          <button onClick={() => copyCodes(arr)} className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50">Kopiuj kody</button>
+                          <button onClick={() => togglePool(arr, aktywne < arr.length)} className="text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50">{aktywne < arr.length ? "Aktywuj" : "Dezaktywuj"}</button>
+                          {isAdmin && <button onClick={() => deletePool(arr)} className="text-xs px-2.5 py-1.5 border border-red-200 text-red-600 rounded-lg hover:bg-red-50">Usuń pulę</button>}
+                        </div>
+                      </div>
+                      {rozw && (
+                        <div className="border-t border-gray-100 max-h-72 overflow-y-auto divide-y divide-gray-50">
+                          {arr.map((c) => {
+                            const limit = c.usageType === "single" ? 1 : c.maxUses;
+                            return (
+                              <div key={c._id} className="px-4 py-2 flex items-center gap-3 text-sm">
+                                <span className="font-mono text-gray-800 flex-1 truncate">{c.code}</span>
+                                {c.approved === false && <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold">oczekuje</span>}
+                                <button onClick={() => copyCodes([c])} className="text-xs text-gray-400 hover:text-gray-700">kopiuj</button>
+                                <span className="text-xs text-gray-500 w-16 text-right">{c.usageCount}/{limit ?? "∞"}</span>
+                                {isAdmin && c.approved === false && <button onClick={() => approveCode(c._id, true)} className="text-xs text-green-700 hover:underline">zatwierdź</button>}
+                                <button onClick={() => handleToggleActive(c._id, c.isActive)} className={`text-xs px-2 py-0.5 rounded-full ${c.isActive ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"}`}>{c.isActive ? "aktywny" : "wyłączony"}</button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {single.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Pojedyncze kody ({single.length})</h3>
+                <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-gray-50 border-b border-gray-200 text-xs uppercase font-semibold text-gray-600">
+                        <tr>
+                          <th className="px-6 py-4">Kod</th>
+                          <th className="px-6 py-4">Zniżka</th>
+                          <th className="px-6 py-4">Rodzaj</th>
+                          <th className="px-6 py-4">Przypisany</th>
+                          <th className="px-6 py-4">Użycia</th>
+                          <th className="px-6 py-4">Ważność</th>
+                          <th className="px-6 py-4">Status</th>
+                          <th className="px-6 py-4 text-right">Akcje</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {single.map((code) => {
                   const expired = code.validUntil ? new Date(code.validUntil) < new Date() : false;
                   const limit = code.usageType === "single" ? 1 : code.maxUses;
                   const exhausted = limit !== null && limit !== undefined && code.usageCount >= limit;
                   return (
                     <Fragment key={code._id}>
                       <tr className="hover:bg-gray-50/50 transition-colors">
-                        <td className="px-6 py-4 font-mono font-bold text-gray-900">{code.code}</td>
+                        <td className="px-6 py-4 font-mono font-bold text-gray-900">{code.code}{code.approved === false && <span className="ml-2 text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold align-middle">oczekuje</span>}</td>
                         <td className="px-6 py-4 font-medium text-gray-900">{formatValue(code)}</td>
                         <td className="px-6 py-4 text-gray-600 text-xs">{USAGE_TYPE_LABELS[code.usageType] || code.usageType}</td>
                         <td className="px-6 py-4 text-xs">
@@ -480,6 +578,9 @@ export default function AdminDiscountCodes() {
                           </button>
                         </td>
                         <td className="px-6 py-4 text-right whitespace-nowrap">
+                          {isAdmin && code.approved === false && (
+                            <button onClick={() => approveCode(code._id, true)} className="text-xs px-2.5 py-1 mr-1 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium align-middle">Zatwierdź</button>
+                          )}
                           <button
                             onClick={() => startEdit(code)}
                             className="text-gray-500 hover:text-[#064743] hover:bg-gray-100 p-2 rounded-lg transition-colors"
@@ -487,13 +588,15 @@ export default function AdminDiscountCodes() {
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
-                          <button
-                            onClick={() => handleDelete(code._id)}
-                            className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition-colors"
-                            title={code.usageCount > 0 ? "Kod był używany — można go tylko dezaktywować" : "Usuń"}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              onClick={() => handleDelete(code._id)}
+                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-2 rounded-lg transition-colors"
+                              title={code.usageCount > 0 ? "Kod był używany — można go tylko dezaktywować" : "Usuń"}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                       {expandedId === code._id && !!code.redemptions?.length && (
@@ -514,12 +617,16 @@ export default function AdminDiscountCodes() {
                       )}
                     </Fragment>
                   );
-                })}
-              </tbody>
-            </table>
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -24,9 +24,16 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 
 export const metadata: Metadata = {
-  title: "Jak przygotować się do telekonsultacji? | Lekarze i Terapeuci",
+  title: "Jak przygotować się do telekonsultacji?",
   description: "Kilka prostych kroków, dzięki którym konsultacja online przebiegnie szybko, komfortowo i skutecznie.",
   keywords: ["telekonsultacja", "przygotowanie do wizyty", "e-konsultacja", "e-recepta"],
+  alternates: { canonical: "/baza-wiedzy/jak-sie-przygotowac-do-telekonsultacji" },
+  openGraph: {
+    title: "Jak przygotować się do telekonsultacji? | Lekarze i Terapeuci",
+    description: "Kilka prostych kroków dla szybkiej i komfortowej konsultacji online.",
+    type: "article",
+    url: "/baza-wiedzy/jak-sie-przygotowac-do-telekonsultacji",
+  },
 };
 
 export default function TeleconsultationPrepPage() {

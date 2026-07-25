@@ -5,8 +5,14 @@ import { knowledgeCards } from "@/app/data/knowledgeCards";
 import { BookOpen, Search, Filter } from "lucide-react";
 
 export const metadata = {
-  title: "Baza wiedzy - Platforma",
+  title: "Baza wiedzy",
   description: "Przeczytaj artykuły o konsultacjach zdrowotnych, telekonsultacjach lekarskich i zdrowiu. Poznaj porady ekspertów i najnowsze informacje.",
+  alternates: { canonical: "/baza-wiedzy" },
+  openGraph: {
+    title: "Baza wiedzy | Lekarze i Terapeuci",
+    description: "Artykuły o konsultacjach online, e-recepcie, L4 i zdrowiu.",
+    url: "https://lekarzeiterapeuci.pl/baza-wiedzy",
+  },
 };
 
 const categories = [

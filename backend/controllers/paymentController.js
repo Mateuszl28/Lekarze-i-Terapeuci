@@ -193,11 +193,16 @@ async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, li
   try {
     const decrypted = decryptObject(submission.encryptedData);
     patientEmail = decrypted.contact?.email || null;
+    const patientName = `${decrypted.contact?.firstName || ''} ${decrypted.contact?.lastName || ''}`.trim();
     if (patientEmail) {
       emailService
         .sendPaymentConfirmation(patientEmail, submission.orderNumber || submission._id, submission.submissionType)
         .catch(err => console.error('Payment confirmation email failed:', err));
     }
+    // Powiadomienie o zapłacie dla personelu/kliniki - niezależnie od maila pacjenta.
+    emailService
+      .sendPaymentNotificationToStaff(submission.orderNumber || submission._id, submission.submissionType, submission.finalAmount, patientName)
+      .catch(err => console.error('Payment staff notification failed:', err));
   } catch (err) {
     console.error('Error decrypting submission for payment confirmation email', err);
   }
@@ -216,6 +221,16 @@ async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, li
     } catch (err) {
       console.error('Discount redemption failed:', err);
     }
+  }
+
+  // Program polecen: jesli placacy pacjent zostal przez kogos polecony, naliczamy
+  // punkty polecajacemu. Tu, bo markSubmissionPaid jest idempotentne - jedno
+  // zamowienie nalicza punkty dokladnie raz. Blad w srodku nie przerywa finalizacji.
+  try {
+    const affiliateService = require('../services/affiliateService');
+    await affiliateService.awardReferralPoints(submission);
+  } catch (err) {
+    console.error('Referral points award failed:', err);
   }
 
   // Do ProAssist trafiaja wylacznie zgloszenia oplacone - stad wywolanie dopiero tutaj,

@@ -2,6 +2,8 @@ import { knowledgeCards } from "@/app/data/knowledgeCards";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ArticlePageClient from "./ArticlePageClient";
+import JsonLd from "@/components/JsonLd";
+import { articleJsonLd, breadcrumbJsonLd } from "@/lib/schema";
 
 export interface ArticlePageData {
   tag: string;
@@ -32,13 +34,15 @@ export async function generateMetadata({
 
   if (!article) {
     return {
-      title: "Nie znaleziono artykułu | Platforma",
+      title: "Nie znaleziono artykułu",
       description: "Artykuł nie został znaleziony w bazie wiedzy.",
     };
   }
 
-  const title = `${article.title} | Platforma`;
+  const title = article.title;
   const description = article.description;
+  // Sciezka wzgledna — Next.js rozwinie ja wzgledem metadataBase (root layout).
+  const image = article.image;
 
   return {
     title,
@@ -51,20 +55,18 @@ export async function generateMetadata({
       article.tag.toLowerCase(),
     ],
     alternates: {
-      canonical: `https://platforma.pl/baza-wiedzy/${article.slug}`,
+      canonical: `/baza-wiedzy/${article.slug}`,
     },
     openGraph: {
       title,
       description,
       type: "article",
-      url: `https://platforma.pl/baza-wiedzy/${article.slug}`,
+      url: `/baza-wiedzy/${article.slug}`,
       publishedTime: article.publishedDate,
       authors: article.author ? [article.author] : undefined,
       images: [
         {
-          url: article.image.startsWith("http")
-            ? article.image
-            : `https://platforma.pl${article.image}`,
+          url: image,
           width: 1200,
           height: 630,
           alt: article.title,
@@ -75,11 +77,7 @@ export async function generateMetadata({
       card: "summary_large_image",
       title,
       description,
-      images: [
-        article.image.startsWith("http")
-          ? article.image
-          : `https://platforma.pl${article.image}`,
-      ],
+      images: [image],
     },
     robots: {
       index: true,
@@ -119,9 +117,17 @@ export default async function ArticlePage({
     : [];
 
   return (
-    <ArticlePageClient
-      article={article}
-      relatedArticles={relatedArticles}
-    />
+    <>
+      <JsonLd data={articleJsonLd(article)} />
+      <JsonLd data={breadcrumbJsonLd([
+        { name: "Strona główna", url: "/" },
+        { name: "Baza wiedzy", url: "/baza-wiedzy" },
+        { name: article.title, url: `/baza-wiedzy/${article.slug}` },
+      ])} />
+      <ArticlePageClient
+        article={article}
+        relatedArticles={relatedArticles}
+      />
+    </>
   );
 }

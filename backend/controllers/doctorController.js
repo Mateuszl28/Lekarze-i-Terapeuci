@@ -259,6 +259,85 @@ exports.getMyStats = async (req, res) => {
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
+// Wlasny profil zalogowanego lekarza (do panelu lekarza /panel-lekarza).
+exports.getMyProfile = async (req, res) => {
+  try {
+    const doctor = await Doctor.findOne({ userId: req.user.id })
+      .populate('userId', 'firstName lastName email phone')
+      .lean();
+    if (!doctor) return res.status(404).json({ success: false, message: 'Nie znaleziono profilu lekarza.' });
+    // Nie zwracamy zaszyfrowanego numeru VoIP do przegladarki - tylko informacje,
+    // czy jest ustawiony.
+    const { voipPhoneEncrypted, ...safe } = doctor;
+    res.json({ success: true, data: { ...safe, hasVoipPhone: !!voipPhoneEncrypted } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Edycja wlasnego profilu przez lekarza: status Online/Offline oraz bio.
+// Specjalizacje i grafik pochodza z ProAssist/administratora - tu nieedytowalne.
+exports.updateMyProfile = async (req, res) => {
+  try {
+    const doctor = await Doctor.findOne({ userId: req.user.id });
+    if (!doctor) return res.status(404).json({ success: false, message: 'Nie znaleziono profilu lekarza.' });
+
+    if (typeof req.body.isOnline === 'boolean') doctor.isOnline = req.body.isOnline;
+    if (typeof req.body.bio === 'string') doctor.bio = req.body.bio.slice(0, 2000);
+    await doctor.save();
+
+    res.json({ success: true, data: { isOnline: doctor.isOnline, bio: doctor.bio } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Rozliczenia lekarza: udzial % od wartosci OPLACONYCH konsultacji przypisanych
+// do lekarza, z podzialem na miesiace. Udzial konfigurowalny (DOCTOR_REVENUE_SHARE,
+// domyslnie 60%). Dopoki platnosci sa wylaczone (brak Stripe), kwoty beda zerowe -
+// mechanizm rusza po pierwszej oplaconej konsultacji.
+exports.getMySettlements = async (req, res) => {
+  try {
+    const share = parseFloat(process.env.DOCTOR_REVENUE_SHARE) || 0.6;
+    const subs = await PatientSubmission.find({ assignedAdminId: req.user.id, paymentStatus: 'paid' })
+      .select('finalAmount paidAt submittedAt submissionType orderNumber status')
+      .sort({ paidAt: -1 }).limit(500).lean();
+
+    const now = new Date();
+    const kluczMies = (d) => `${d.getFullYear()}-${d.getMonth()}`;
+    const thisKey = kluczMies(now);
+    const lastKey = kluczMies(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+
+    const acc = { total: { g: 0, e: 0, c: 0 }, tm: { g: 0, e: 0, c: 0 }, lm: { g: 0, e: 0, c: 0 } };
+    const list = subs.map((s) => {
+      const gross = s.finalAmount || 0;
+      const earn = Math.round(gross * share);
+      const d = new Date(s.paidAt || s.submittedAt);
+      const key = kluczMies(d);
+      acc.total.g += gross; acc.total.e += earn; acc.total.c++;
+      if (key === thisKey) { acc.tm.g += gross; acc.tm.e += earn; acc.tm.c++; }
+      if (key === lastKey) { acc.lm.g += gross; acc.lm.e += earn; acc.lm.c++; }
+      return { id: s._id, orderNumber: s.orderNumber, date: d, type: s.submissionType, grossGrosze: gross, earningGrosze: earn };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        sharePercent: Math.round(share * 100),
+        summary: {
+          thisMonth: { grossGrosze: acc.tm.g, earningGrosze: acc.tm.e, count: acc.tm.c },
+          lastMonth: { grossGrosze: acc.lm.g, earningGrosze: acc.lm.e, count: acc.lm.c },
+          total: { grossGrosze: acc.total.g, earningGrosze: acc.total.e, count: acc.total.c },
+        },
+        list: list.slice(0, 100),
+      },
+    });
+  } catch (err) {
+    console.error('getMySettlements error:', err);
+    res.status(500).json({ success: false, message: 'Błąd pobierania rozliczeń.' });
+  }
+};
+
 exports.getMySubmissions = async (req, res) => {
   try {
     const { status } = req.query;

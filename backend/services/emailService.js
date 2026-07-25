@@ -315,9 +315,12 @@ const renderEmail = (options) => ({
 const deliver = async (label, toEmail, subject, options) => {
   const { html, text } = renderEmail({ ...options, subject });
   try {
+    // Nadawca to adres "no-reply" (EMAIL_FROM), a odpowiedzi kierujemy na realny
+    // adres kontaktowy (replyTo), zeby wiadomosci od pacjentow nie ginely.
     await transporter.sendMail({
-      from: `"${BRAND.name}" <${process.env.EMAIL_USER}>`,
+      from: `"${BRAND.name}" <${process.env.EMAIL_FROM || process.env.EMAIL_USER}>`,
       to: toEmail,
+      replyTo: process.env.EMAIL_REPLY_TO || process.env.CLINIC_CONTACT_EMAIL || undefined,
       subject,
       text,
       html,
@@ -396,6 +399,64 @@ exports.sendPaymentConfirmation = async (toEmail, orderNumber, submissionType) =
         type: 'p',
         html: 'O decyzji lekarza poinformujemy Cię w kolejnej wiadomości e-mail, niezwłocznie po zakończeniu analizy.',
         text: 'O decyzji lekarza poinformujemy Cię w kolejnej wiadomości e-mail, niezwłocznie po zakończeniu analizy.',
+      },
+    ],
+  });
+};
+
+// Link do ustawienia nowego hasla (odzyskiwanie hasla). Nadawca no-reply.
+exports.sendPasswordReset = async (toEmail, resetUrl) => {
+  if (!toEmail || !process.env.EMAIL_USER) return;
+  const subject = `Zmiana hasła - ${BRAND.name}`;
+  await deliver('Password reset', toEmail, subject, {
+    preheader: 'Link do ustawienia nowego hasła (ważny 1 godzinę).',
+    heading: 'Zmiana hasła',
+    blocks: [
+      {
+        type: 'p',
+        html: 'Otrzymaliśmy prośbę o zmianę hasła do Twojego konta. Kliknij przycisk poniżej, aby ustawić nowe hasło. Link jest ważny przez <strong>1 godzinę</strong>.',
+        text: 'Otrzymaliśmy prośbę o zmianę hasła. Otwórz poniższy link, aby ustawić nowe hasło (ważny 1 godzinę): ' + resetUrl,
+      },
+      { type: 'button', label: 'Ustaw nowe hasło', url: resetUrl },
+      {
+        type: 'p',
+        html: 'Jeśli to nie Ty prosiłeś o zmianę hasła, zignoruj tę wiadomość — hasło pozostanie bez zmian.',
+        text: 'Jeśli to nie Ty prosiłeś o zmianę hasła, zignoruj tę wiadomość.',
+      },
+    ],
+  });
+};
+
+// Powiadomienie dla personelu/kliniki o wplacie (osobno od potwierdzenia dla pacjenta).
+// Adres: PAYMENT_NOTIFY_EMAIL -> CLINIC_CONTACT_EMAIL -> EMAIL_USER.
+exports.sendPaymentNotificationToStaff = async (orderNumber, submissionType, amountGrosze, patientName) => {
+  const to = process.env.PAYMENT_NOTIFY_EMAIL || process.env.CLINIC_CONTACT_EMAIL || process.env.EMAIL_USER;
+  if (!to || !process.env.EMAIL_USER) return;
+
+  const typeName = getTypeName(submissionType);
+  const kwota = ((amountGrosze || 0) / 100).toFixed(2).replace('.', ',') + ' zł';
+  const subject = `Nowa płatność: ${orderNumber} (${kwota}) - ${BRAND.name}`;
+
+  await deliver('Payment staff notification', to, subject, {
+    preheader: `Nowa opłacona konsultacja ${orderNumber}.`,
+    heading: 'Nowa płatność',
+    headingColor: BRAND.success,
+    orderNumber,
+    blocks: [
+      {
+        type: 'p',
+        html: `Wpłynęła płatność za zgłoszenie: <strong>${escapeHtml(typeName)}</strong>.`,
+        text: `Wpłynęła płatność za zgłoszenie: ${typeName}.`,
+      },
+      {
+        type: 'p',
+        html: `Kwota: <strong>${escapeHtml(kwota)}</strong><br />Pacjent: <strong>${escapeHtml(patientName || '—')}</strong>`,
+        text: `Kwota: ${kwota}\nPacjent: ${patientName || '—'}`,
+      },
+      {
+        type: 'p',
+        html: 'Zgłoszenie oczekuje na weryfikację przez lekarza.',
+        text: 'Zgłoszenie oczekuje na weryfikację przez lekarza.',
       },
     ],
   });

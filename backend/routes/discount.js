@@ -14,7 +14,13 @@ const POLA_KODU = ['code', 'type', 'value', 'usageType', 'maxUses', 'validFrom',
 
 router.get('/', auth, isSalesOrAdmin, async (req, res) => {
   try {
-    const discounts = await DiscountCode.find().sort({ createdAt: -1 });
+    // Kazdy handlowiec ma wlasna pule kodow - widzi tylko te, ktore sam utworzyl.
+    // Administrator widzi wszystkie.
+    const filtr = req.user.role === 'administrator' ? {} : { createdBy: req.user.id };
+    // Kody influencerow maja wlasna zakladke - tu ich nie pokazujemy.
+    // `null` w Mongo obejmuje tez dokumenty bez tego pola (starsze kody).
+    filtr.influencerName = null;
+    const discounts = await DiscountCode.find(filtr).sort({ createdAt: -1 });
     res.json({ success: true, data: discounts });
   } catch (error) {
     console.error('Error fetching discounts:', error);
@@ -81,6 +87,8 @@ router.post('/', auth, isSalesOrAdmin, async (req, res) => {
     }
 
     const payload = await buildDiscountPayload(req.body, req.user?.id);
+    // Kod handlowca czeka na zatwierdzenie admina; kod admina jest od razu zatwierdzony.
+    payload.approved = req.user.role === 'administrator';
     const discount = new DiscountCode(payload);
     await discount.save();
 
@@ -125,6 +133,7 @@ router.post('/bulk', auth, isSalesOrAdmin, async (req, res) => {
     delete base.code;
     base.assignedToEmail = null;
     base.assignedToUser = null;
+    base.approved = req.user.role === 'administrator'; // pula handlowca czeka na zatwierdzenie
 
     const safePrefix = (prefix || 'KOD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'KOD';
 
@@ -186,6 +195,11 @@ router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Nie znaleziono kodu rabatowego.' });
     }
 
+    // Handlowiec zarzadza tylko wlasna pula - moze edytowac kody, ktore sam utworzyl.
+    if (req.user.role !== 'administrator' && String(existing.createdBy) !== String(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Możesz edytować tylko własne kody.' });
+    }
+
     // Szybkie przelaczenie aktywnosci bez przesylania calego formularza.
     if (Object.keys(req.body).length === 1 && req.body.isActive !== undefined) {
       const bylo = existing.isActive;
@@ -197,6 +211,24 @@ router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
           req, action: 'update', entityType: 'DiscountCode',
           entityId: existing._id, entityLabel: existing.code,
           changes: [{ field: 'isActive', from: String(bylo), to: String(existing.isActive) }]
+        });
+      }
+      return res.json({ success: true, data: existing });
+    }
+
+    // Szybkie zatwierdzenie/cofniecie zatwierdzenia kodu - tylko administrator.
+    if (Object.keys(req.body).length === 1 && req.body.approved !== undefined) {
+      if (req.user.role !== 'administrator') {
+        return res.status(403).json({ success: false, message: 'Zatwierdzać kody może tylko administrator.' });
+      }
+      const bylo = existing.approved;
+      existing.approved = req.body.approved;
+      await existing.save();
+      if (bylo !== existing.approved) {
+        logActivity({
+          req, action: 'update', entityType: 'DiscountCode',
+          entityId: existing._id, entityLabel: existing.code,
+          changes: [{ field: 'approved', from: String(bylo), to: String(existing.approved) }]
         });
       }
       return res.json({ success: true, data: existing });
