@@ -151,7 +151,13 @@ async function redeemDiscount(code, { userId, email, submissionId, amountOff }) 
   if (!code) return false;
 
   const discount = await DiscountCode.findOne({ code: code.trim().toUpperCase() });
-  if (!discount) return false;
+  if (!discount) {
+    // Najczestszy przypadek: uzyto kodu POLECAJACEGO (User.referralCode), ktory
+    // dziala jak rabat, ale nie ma dokumentu DiscountCode - wiec nie ma czego
+    // naliczac. Wczesniej wychodzilo to bez sladu i wygladalo na zgubione uzycie.
+    console.log(`Discount redemption: "${code}" nie jest kodem rabatowym (prawdopodobnie kod polecajacy) - brak licznika uzyc, submission ${submissionId}`);
+    return false;
+  }
 
   const effectiveMaxUses = discount.usageType === 'single' ? 1 : (discount.maxUses ?? null);
 

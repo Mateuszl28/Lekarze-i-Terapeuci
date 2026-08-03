@@ -30,7 +30,13 @@ interface DiscountCode {
   redemptions?: Redemption[];
   isActive: boolean;
   approved?: boolean;
+  salesOwner?: string | null;
   createdAt: string;
+}
+
+interface Handlowiec {
+  id: string;
+  name: string;
 }
 
 const USAGE_TYPE_LABELS: Record<UsageType, string> = {
@@ -54,6 +60,7 @@ const emptyForm = {
   maxUses: "" as number | "",
   usageType: "multi" as UsageType,
   assignedToEmail: "",
+  salesOwner: "",
   validUntil: "",
   maxDiscountAmount: "" as number | "",
   minOrderAmount: "" as number | "",
@@ -61,6 +68,7 @@ const emptyForm = {
 
 export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: boolean }) {
   const [codes, setCodes] = useState<DiscountCode[]>([]);
+  const [handlowcy, setHandlowcy] = useState<Handlowiec[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -119,7 +127,26 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
     }
   };
 
-  useEffect(() => { fetchCodes(); }, []);
+  // Lista handlowców do wyboru właściciela kodu. Tylko administrator przypisuje
+  // właściciela, więc handlowcowi nie pobieramy jej wcale.
+  const fetchHandlowcy = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await fetch(`${API_URL}/api/sales-structure/members`, { credentials: "include" });
+      const data = await res.json();
+      if (!data.success) return;
+      const lista = (data.data || [])
+        .filter((m: any) => m.user?._id)
+        .map((m: any) => ({
+          id: m.user._id,
+          name: `${m.user.firstName} ${m.user.lastName}` +
+            (m.level === "director" ? " (dyrektor)" : " (przedstawiciel)"),
+        }));
+      setHandlowcy(lista);
+    } catch { /* brak listy nie blokuje formularza */ }
+  };
+
+  useEffect(() => { fetchCodes(); fetchHandlowcy(); }, []);
 
   const resetForm = () => {
     setForm({ ...emptyForm });
@@ -134,6 +161,7 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
       type: c.type,
       value: c.type === "amount" ? c.value / 100 : c.value,
       maxUses: c.maxUses ?? "",
+      salesOwner: c.salesOwner || "",
       usageType: c.usageType,
       assignedToEmail: c.assignedToEmail || "",
       validUntil: c.validUntil ? c.validUntil.slice(0, 10) : "",
@@ -161,6 +189,9 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
       maxDiscountAmount: form.maxDiscountAmount === "" ? null : Number(form.maxDiscountAmount),
       minOrderAmount: form.minOrderAmount === "" ? null : Number(form.minOrderAmount),
       isActive: true,
+      // Właściciela kodu ustawia wyłącznie administrator; backend i tak pominie
+      // to pole od handlowca, ale nie ma powodu go wysyłać.
+      ...(isAdmin ? { salesOwner: form.salesOwner || null } : {}),
     };
 
     try {
@@ -364,9 +395,32 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
                 />
               </div>
 
+              {isAdmin && (
+                <div>
+                  <label className={labelClass}>
+                    Właściciel — handlowiec
+                    <span className="font-normal text-gray-400 ml-1">(opcjonalnie)</span>
+                  </label>
+                  <select
+                    value={form.salesOwner}
+                    onChange={e => setForm({ ...form, salesOwner: e.target.value })}
+                    className={`${inputClass} bg-white`}
+                  >
+                    <option value="">— brak (kod firmowy) —</option>
+                    {handlowcy.map(h => (
+                      <option key={h.id} value={h.id}>{h.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-gray-500 mt-1">
+                    Handlowiec zobaczy ten kod u siebie, a obrót z niego wliczy mu się do prowizji.
+                    <strong className="text-gray-700"> Nie ogranicza, kto może kodu użyć</strong> — klienci z zewnątrz nadal mogą.
+                  </p>
+                </div>
+              )}
+
               <div>
                 <label className={labelClass}>
-                  Przypisz do osoby
+                  Ogranicz użycie do osoby
                   <span className="font-normal text-gray-400 ml-1">(e-mail, opcjonalnie)</span>
                 </label>
                 <input
@@ -376,6 +430,10 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
                   className={inputClass}
                   disabled={isBulk}
                 />
+                <p className="text-[11px] text-gray-500 mt-1">
+                  Rabat imienny: kodu użyje <strong className="text-gray-700">tylko ta osoba</strong>.
+                  Do wydania kodu handlowcowi na rozdawanie klientom użyj pola powyżej.
+                </p>
                 {isBulk && <p className="text-[11px] text-gray-400 mt-1">Niedostępne dla kodów masowych</p>}
               </div>
 
@@ -517,7 +575,7 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
                           <th className="px-6 py-4">Kod</th>
                           <th className="px-6 py-4">Zniżka</th>
                           <th className="px-6 py-4">Rodzaj</th>
-                          <th className="px-6 py-4">Przypisany</th>
+                          <th className="px-6 py-4">Użycie / właściciel</th>
                           <th className="px-6 py-4">Użycia</th>
                           <th className="px-6 py-4">Ważność</th>
                           <th className="px-6 py-4">Status</th>
@@ -543,6 +601,13 @@ export default function AdminDiscountCodes({ isAdmin = false }: { isAdmin?: bool
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-gray-400"><Users className="w-3 h-3" /> Otwarty</span>
+                          )}
+                          {/* Właściciel to inna rzecz niż ograniczenie użycia - kod może
+                              być jednocześnie otwarty dla wszystkich i należeć do handlowca. */}
+                          {code.salesOwner && (
+                            <div className="mt-0.5 text-[11px] text-emerald-700 truncate max-w-[160px]">
+                              {handlowcy.find(h => h.id === code.salesOwner)?.name || "handlowiec"}
+                            </div>
                           )}
                         </td>
                         <td className="px-6 py-4 text-gray-600">

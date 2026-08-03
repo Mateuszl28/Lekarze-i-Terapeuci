@@ -113,6 +113,15 @@ class ProassistClient {
     return this.request('GET', `/api/specialists/${specialistId}/services`);
   }
 
+  // Rozszerzone dane uslug specjalisty: czas trwania i widelki cenowe.
+  //
+  // UWAGA: w tej odpowiedzi `id` to identyfikator PRZYPISANIA usluga-specjalista-placowka,
+  // a nie samej uslugi - do wizyty (`services: [{id}]`) trzeba brac `servicesId`.
+  // Pomylenie tych dwoch pol podpiela do wizyty nieistniejaca usluge.
+  async getSpecialistServiceDetails(specialistId) {
+    return this.request('GET', `/api/specialists/${specialistId}/services-details`);
+  }
+
   async createVisit(visitData) {
     return this.request('POST', '/api/visits', visitData);
   }

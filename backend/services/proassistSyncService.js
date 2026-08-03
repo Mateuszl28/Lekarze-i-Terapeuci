@@ -285,13 +285,35 @@ class ProassistSyncService {
       }
       venueId = venueId || 1;
 
-      const servicesData = await proassistClient.getSpecialistServices(specialistId);
-      const services = Array.isArray(servicesData) ? servicesData : (servicesData.member || []);
+      // Usluge dobieramy do tego, co pacjent faktycznie zamowil. Wczesniej brana
+      // byla po prostu services[0] - lista z ProAssist nie ma znaczacej kolejnosci,
+      // wiec wizyty trafialy na przypadkowa pozycje (najczesciej "usluge wdrozenia"),
+      // a do dokumentacji i rozliczen szlo inne swiadczenie niz kupione.
+      const { resolveServiceId } = require('./proassistServices');
+      const wybor = await resolveServiceId(specialistId, {
+        serviceType: submission.serviceType,
+        specialization: submission.specialization,
+        submissionType: submission.submissionType
+      });
 
-            let serviceId = 1; 
-      if (services.length > 0) {
-        serviceId = parseInt(services[0].id || services[0].serviceId, 10) || 1;
+      if (!wybor.id) {
+        console.error(
+          `ProAssist: nie znaleziono uslugi dla "${submission.serviceType || submission.specialization || submission.submissionType}" ` +
+          `u specjalisty ${specialistId} (${wybor.sposob}). Wizyta NIE zostala utworzona - ` +
+          `zapis na niewlasciwa usluge trafilby do dokumentacji. Dostepne uslugi: ${wybor.dostepne.join(', ') || 'brak'}. ` +
+          `Ustaw PROASSIST_SERVICE_MAP, zeby przypisac usluge jawnie.`
+        );
+        return null;
       }
+
+      const serviceId = wybor.id;
+      // Dopasowanie po nazwie bywa przyblizone - zapisujemy, na jakiej podstawie
+      // zapadl wybor, zeby dalo sie to zweryfikowac bez zgadywania.
+      console.log(
+        `ProAssist: "${submission.serviceType || submission.specialization}" -> ` +
+        `usluga ${serviceId} "${wybor.name}" (${wybor.sposob}), ` +
+        `czas trwania ${wybor.lengthTime || 15} min${wybor.lengthTime ? '' : ' (domyslny - brak lengthTime w ProAssist)'}`
+      );
 
       // Termin wizyty bierzemy z rezerwacji pacjenta. Wczesniej byl wyliczany jako
       // "teraz +15 min", a wybrany termin ignorowany - w ProAssist ladowala wizyta
@@ -314,7 +336,13 @@ class ProassistSyncService {
       // Zgloszenia bez rezerwacji terminu (np. e-recepta) obslugujemy od biezacej chwili.
       if (!startAt || Number.isNaN(startAt.getTime())) startAt = new Date();
 
-      const endAt = new Date(startAt.getTime() + 15 * 60000);
+      // Czas trwania bierzemy z konfiguracji uslugi w ProAssist (`lengthTime`).
+      // Wczesniej bylo tu na sztywno 15 minut, wiec kazda wizyta - takze
+      // konsultacja psychiatryczna czy dermatologiczna, ktore trwaja dluzej -
+      // dostawala godzine zakonczenia 15 minut po rozpoczeciu. Ta godzina idzie
+      // do grafiku lekarza i do powiadomien wysylanych pacjentowi przez ProAssist.
+      const czasTrwania = wybor.lengthTime || 15;
+      const endAt = new Date(startAt.getTime() + czasTrwania * 60000);
       const dateStr = fmtDate(startAt);
       const timeFrom = fmt(startAt);
       const timeTo = fmt(endAt);

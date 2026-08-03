@@ -234,7 +234,7 @@ export default function AdminSalesStructure() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
           <div className="p-3 rounded-lg bg-[#F4FAF9] border border-[#DAE9E6]">
             <p className="font-semibold text-[#064743]">Przedstawiciel — własne placówki</p>
-            <p className="text-gray-600 mt-1">Progresywnie od obrotu własnych placówek: do 150 000 zł → 4%, 150 001–500 000 → 6%, powyżej 500 000 → 8%.</p>
+            <p className="text-gray-600 mt-1">Progresywnie od obrotu własnego (placówki + własne kody rabatowe): do 150 000 zł → 4%, 150 001–500 000 → 6%, powyżej 500 000 → 8%.</p>
           </div>
           <div className="p-3 rounded-lg bg-[#F4FAF9] border border-[#DAE9E6]">
             <p className="font-semibold text-[#064743]">Dyrektor — zespół handlowców</p>
@@ -246,7 +246,7 @@ export default function AdminSalesStructure() {
           </div>
         </div>
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mt-3">
-          ⚠️ Obrót własny i prognozowany przychód liczone są z <strong>opłaconych</strong> zamówień (kody rabatowe → placówki) w bieżącym miesiącu. Do uruchomienia płatności wartości wynoszą <strong>0 zł</strong>.
+          ⚠️ Obrót własny i prognozowany przychód liczone są z <strong>opłaconych</strong> zamówień w bieżącym miesiącu, po użytym kodzie rabatowym: kod przypisany do placówki liczy się placówce, pozostałe — handlowcowi, który kod wystawił.
         </p>
       </div>
 

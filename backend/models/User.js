@@ -64,6 +64,30 @@ const userSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  // Handlowiec, ktory pozyskal tego klienta - ustalany z kodu podanego przy
+  // rejestracji. To co innego niz `referredBy` powyzej:
+  //   referredBy    - program polecen miedzy pacjentami (procent od zamowien w punktach),
+  //   salesReferrer - handlowiec ze struktury sprzedazowej (obrot i prowizja).
+  // Osoba moze miec jedno, drugie, albo oba naraz.
+  salesReferrer: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+    index: true
+  },
+  // Kod handlowca uzyty przy rejestracji. Podstawia sie automatycznie przy kazdym
+  // zamowieniu tej osoby, wiec nie musi go pamietac i przepisywac recznie.
+  salesDiscountCode: {
+    type: String,
+    default: null,
+    uppercase: true,
+    trim: true
+  },
+  salesReferredAt: {
+    type: Date,
+    default: null
+  },
+
   // Saldo punktow (cache - zrodlem prawdy jest kolekcja PointsTransaction).
   points: {
     type: Number,

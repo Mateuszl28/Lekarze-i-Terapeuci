@@ -163,7 +163,7 @@ exports.confirmPayment = async (req, res) => {
 // Cala funkcja jest idempotentna: webhooki bywaja dostarczane wielokrotnie, a Stripe
 // ponawia je przy kazdej odpowiedzi != 2xx. Wczesniej brak tego zabezpieczenia
 // powodowal zakladanie zdublowanych wizyt w ProAssist przy kazdej ponownej dostawie.
-async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, livemode }) {
+async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, livemode, provider, payuOrderId }) {
   // Warunek paymentStatus: { $ne: 'paid' } sprawia, ze tylko pierwsza z rownoleglych
   // prob faktycznie wykona przejscie - kolejne dostana null i wyjda bez efektow ubocznych.
   // $nin, nie $ne - warunek `$ne: 'paid'` przepuszczal status 'refunded', wiec
@@ -176,7 +176,11 @@ async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, li
       paymentStatus: 'paid',
       paymentIntentId: paymentIntentId || null,
       paymentSessionId: sessionId || null,
-      paymentProvider: 'stripe',
+      // Dostawca podawany jawnie przez wolajacego - to samo przejscie obsluguje
+      // teraz Stripe i PayU. Domyslnie 'stripe', zeby starsze wywolania bez tego
+      // pola zachowywaly sie jak dotad.
+      paymentProvider: provider || 'stripe',
+      ...(payuOrderId ? { payuOrderId } : {}),
       isTestTransaction: livemode === false,
       paidAt: new Date(),
       paymentFailureReason: null
@@ -371,6 +375,116 @@ exports.handleWebhook = async (req, res) => {
 };
 
 /**
+ * Powiadomienie z PayU (notifyUrl).
+ *
+ * Odpowiednik webhooka Stripe i rzadzi sie tymi samymi zasadami:
+ *  - podpis liczony jest z surowych bajtow tresci, wiec trasa MUSI byc
+ *    zamontowana na express.raw() przed express.json() (patrz index.js),
+ *  - brak klucza podpisujacego to blad konfiguracji, a nie powod do zaufania
+ *    zadaniu - bez PAYU_MD5_KEY nic nie zostanie oznaczone jako oplacone,
+ *  - PayU ponawia powiadomienie przy kazdej odpowiedzi != 2xx, a przejscia sa
+ *    idempotentne, wiec ponowienie jest bezpieczne.
+ *
+ * Zamowienie odnajdujemy po `extOrderId`, ktore ustawiamy na _id zgloszenia.
+ */
+exports.handlePayuNotify = async (req, res) => {
+  const payu = require('../services/payuService');
+
+  const naglowek = req.headers['openpayu-signature'] || req.headers['x-openpayu-signature'];
+  const podpis = payu.verifyNotificationSignature(req.body, naglowek);
+  if (!podpis.ok) {
+    console.error('PayU notify: odrzucone -', podpis.message);
+    // 400, nie 500 - tresc jest nieautentyczna, ponawianie niczego nie zmieni.
+    return res.status(400).send('Invalid signature');
+  }
+
+  let zdarzenie;
+  try {
+    zdarzenie = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body));
+  } catch (err) {
+    console.error('PayU notify: tresc nie jest poprawnym JSON-em');
+    return res.status(400).send('Invalid payload');
+  }
+
+  const order = zdarzenie?.order;
+  if (!order) {
+    // Powiadomienia o zwrocie maja inna strukture (pole `refund`).
+    if (zdarzenie?.refund && zdarzenie?.orderId) {
+      try {
+        const status = String(zdarzenie.refund.status || '').toUpperCase();
+        if (status === 'FINALIZED') {
+          await PatientSubmission.updateOne(
+            { payuOrderId: String(zdarzenie.orderId) },
+            { paymentStatus: 'refunded' }
+          );
+        }
+      } catch (err) {
+        console.error('PayU notify: blad obslugi zwrotu', err);
+        return res.status(500).send('Error');
+      }
+      return res.json({ received: true });
+    }
+    console.warn('PayU notify: powiadomienie bez pola order - pomijam');
+    return res.json({ received: true });
+  }
+
+  const submissionId = order.extOrderId;
+  if (!submissionId || !mongoose.Types.ObjectId.isValid(String(submissionId))) {
+    console.error(`PayU notify: brak poprawnego extOrderId (${submissionId}) w zamowieniu ${order.orderId}`);
+    return res.json({ received: true }); // nie ma czego ponawiac
+  }
+
+  const status = payu.mapStatus(order.status);
+  if (!status) {
+    console.log(`PayU notify: status ${order.status} nie zmienia stanu zgloszenia ${submissionId}`);
+    return res.json({ received: true });
+  }
+
+  try {
+    if (status === 'paid') {
+      // Kontrola kwoty: powiadomienie musi dotyczyc kwoty, ktorej oczekujemy.
+      // Bez tego zaplata zanizonej kwoty oznaczalaby zamowienie jako oplacone.
+      const zgloszenie = await PatientSubmission.findById(submissionId).select('finalAmount');
+      const oczekiwana = zgloszenie?.finalAmount;
+      const zaplacona = parseInt(order.totalAmount, 10);
+      if (oczekiwana != null && Number.isInteger(zaplacona) && zaplacona < oczekiwana) {
+        console.error(
+          `PayU notify: kwota ${zaplacona} nizsza niz oczekiwana ${oczekiwana} ` +
+          `dla zgloszenia ${submissionId} - nie oznaczam jako oplacone`
+        );
+        return res.json({ received: true });
+      }
+
+      await markSubmissionPaid(submissionId, {
+        paymentIntentId: null,
+        sessionId: null,
+        // PayU nie przekazuje znacznika trybu w powiadomieniu - bierzemy go
+        // z konfiguracji srodowiska (sandbox = ruch testowy).
+        livemode: (process.env.PAYU_ENV || '').toLowerCase() === 'production',
+        provider: 'payu',
+        payuOrderId: order.orderId ? String(order.orderId) : null
+      });
+    } else {
+      await PatientSubmission.updateOne(
+        { _id: submissionId, paymentStatus: { $nin: ['paid', 'refunded'] } },
+        {
+          paymentStatus: status,
+          paymentProvider: 'payu',
+          ...(order.orderId ? { payuOrderId: String(order.orderId) } : {}),
+          ...(status === 'failed' ? { paymentFailureReason: `PayU: ${order.status}` } : {})
+        }
+      );
+    }
+  } catch (err) {
+    // 500 -> PayU ponowi dostarczenie. Przejscia sa idempotentne.
+    console.error('PayU notify: blad przetwarzania', err);
+    return res.status(500).send('Error');
+  }
+
+  res.json({ received: true });
+};
+
+/**
  * Oznacza platnosc jako przerwana przez klienta (powrot z cancel_url).
  *
  * Endpoint jest publiczny, bo wraca na niego takze niezalogowany pacjent, dlatego:
@@ -525,8 +639,9 @@ exports.retryPaymentByToken = async (req, res) => {
       return failureRedirect('order_refunded');
     }
 
-    if (!process.env.STRIPE_SECRET_KEY) {
-      console.error('Payment retry: STRIPE_SECRET_KEY is not configured');
+    const paymentGateway = require('../services/paymentGateway');
+    if (!paymentGateway.isConfigured()) {
+      console.error('Payment retry: brak skonfigurowanej bramki.', paymentGateway.diagnoza());
       return failureRedirect('payment_unavailable');
     }
 
@@ -538,27 +653,36 @@ exports.retryPaymentByToken = async (req, res) => {
     const productName = submission.serviceType
       || (submission.submissionType === 'prescription' ? 'Opłata za receptę' : 'Opłata za L4');
 
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-      line_items: [{ price_data: { currency: 'pln', product_data: { name: productName, description: `${submission.orderNumber}` }, unit_amount: amountInGroszy }, quantity: 1 }],
-      success_url: `${frontendUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-      cancel_url: `${frontendUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-      metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-      // Metadane musza byc powielone na PaymentIntent - Stripe nie kopiuje ich sam,
-      // a bez nich zdarzenia payment_intent.* nie da sie powiazac ze zgloszeniem.
-      payment_intent_data: {
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
-      },
+    // PayU wymaga danych platnika - odczytujemy je z zaszyfrowanego zgloszenia.
+    let buyer;
+    try {
+      const dane = decryptObject(submission.encryptedData);
+      buyer = {
+        email: dane.contact?.email || null,
+        firstName: dane.contact?.firstName || null,
+        lastName: dane.contact?.lastName || null
+      };
+    } catch (e) {
+      console.warn('Payment retry: nie udalo sie odczytac danych platnika -', e.message);
+    }
+
+    const checkout = await paymentGateway.createCheckout({
+      submission,
+      amount: amountInGroszy,
+      description: productName,
+      buyer,
+      customerIp: paymentGateway.clientIp(req)
     });
 
-    submission.paymentSessionId = session.id;
-    submission.paymentProvider = 'stripe';
+    submission.paymentProvider = checkout.provider;
+    submission.paymentSessionId = checkout.sessionId;
+    submission.payuOrderId = checkout.orderId;
     submission.paymentStatus = 'pending';
     submission.finalAmount = amountInGroszy;
     submission.lastPaymentAttemptAt = new Date();
     await submission.save();
 
-    return res.redirect(302, session.url);
+    return res.redirect(302, checkout.paymentUrl);
   } catch (error) {
     console.error('Payment retry link error:', error);
     return failureRedirect('payment_error');

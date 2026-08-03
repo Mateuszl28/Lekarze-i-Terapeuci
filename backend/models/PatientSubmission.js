@@ -155,8 +155,16 @@ const patientSubmissionSchema = new mongoose.Schema({
   },
   paymentProvider: {
     type: String,
-    enum: ['stripe', 'p24', null],
+    enum: ['stripe', 'payu', 'p24', null],
     default: null
+  },
+  // Identyfikator zamowienia po stronie PayU. Odpowiednik paymentIntentId ze
+  // Stripe - potrzebny do rekoncyliacji i do zlecenia zwrotu. Powiadomienia PayU
+  // wyszukujemy po extOrderId (naszym _id), wiec to pole jest zapisem zwrotnym.
+  payuOrderId: {
+    type: String,
+    default: null,
+    index: true
   },
   // Kwoty trzymamy w groszach, zawsze wyliczone po stronie serwera.
   baseAmount: {
