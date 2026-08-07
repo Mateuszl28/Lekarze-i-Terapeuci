@@ -19,6 +19,7 @@ import AdminCompanies from "./AdminCompanies";
 import AdminSalesStructure from "./AdminSalesStructure";
 import AdminJednostki from "./AdminJednostki";
 import AdminActivity from "./AdminActivity";
+import AdminProassist from "./AdminProassist";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:4000";
@@ -312,6 +313,7 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
           {isAdmin && <button onClick={() => setActiveTab("umowy")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "umowy" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Umowy</button>}
           <button onClick={() => setActiveTab("ustawienia")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "ustawienia" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Ustawienia</button>
           {canSeeSales && <button onClick={() => setActiveTab("discounts")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "discounts" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Kody rabatowe</button>}
+          {isAdmin && <button onClick={() => setActiveTab("proassist")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "proassist" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>ProAssist</button>}
           {isAdmin && <button onClick={() => setActiveTab("influencerzy")} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${activeTab === "influencerzy" ? "bg-[#064743] text-white" : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"}`}>Influencerzy</button>}
         </div>
 
@@ -329,6 +331,8 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
         {activeTab === "influencerzy" && isAdmin && <AdminInfluencerzy />}
 
         {activeTab === "activity" && isAdmin && <AdminActivity />}
+
+        {activeTab === "proassist" && isAdmin && <AdminProassist />}
 
         {activeTab === "discounts" && canSeeSales && <AdminDiscountCodes isAdmin={isAdmin} />}
 

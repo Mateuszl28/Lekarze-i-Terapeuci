@@ -114,6 +114,10 @@ mongoose.connection.on('connected', () => {
 
   // Monitor braku reakcji lekarza -> pilne powiadomienie do administratora.
   require('./services/escalationService').start(app);
+
+  // Ponowienia wysylki wizyt do ProAssist. Startuje zawsze - takze bez kluczy API,
+  // bo wtedy zgloszenia maja sie odkladac w kolejce, a nie ginac.
+  require('./services/proassistRetryService').start();
 });
 
 mongoose.connection.on('error', (err) => {

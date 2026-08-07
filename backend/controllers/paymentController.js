@@ -235,23 +235,14 @@ async function markSubmissionPaid(submissionId, { paymentIntentId, sessionId, li
 
   // Do ProAssist trafiaja wylacznie zgloszenia oplacone - stad wywolanie dopiero tutaj,
   // po potwierdzeniu platnosci przez bramke.
+  //
+  // ensureVisit sam zapisuje wynik proby. Jesli sie nie uda (ProAssist niedostepny,
+  // zgloszenie bez przypisanego lekarza, lekarz niepowiazany ze specjalista ProAssist),
+  // zgloszenie zostaje w kolejce i probe powtarza services/proassistRetryService.js.
+  // Wczesniej takie zgloszenie nie mialo juz zadnej szansy na wizyte w ProAssist.
   try {
-    if (submission.proassistVisitId) {
-      console.log(`Submission ${submission._id} already has a Proassist visit - skipping sync`);
-    } else {
-      const proassistSyncService = require('../services/proassistSyncService');
-      const patientId = await proassistSyncService.syncPatient(submission);
-      if (patientId) {
-        const visitId = await proassistSyncService.createVisitForSubmission(submission, patientId);
-        if (visitId) {
-          // Zapis warunkowy, zeby rownolegly webhook nie nadpisal juz istniejacej wizyty.
-          await PatientSubmission.updateOne(
-            { _id: submission._id, proassistVisitId: null },
-            { proassistVisitId: visitId }
-          );
-        }
-      }
-    }
+    const proassistSyncService = require('../services/proassistSyncService');
+    await proassistSyncService.ensureVisit(submission);
   } catch (syncErr) {
     console.error('Proassist visit creation failed after payment:', syncErr);
   }

@@ -62,7 +62,7 @@ wartości domyślnej z repozytorium.
 | `PAYMENT_LINK_SECRET` | do przypomnień | bez niej linki ponowienia płatności wyłączone |
 | `FRONTEND_URL` | tak | używana w adresach powrotnych z bramki |
 | `EMAIL_HOST/PORT/USER/PASS` | do maili | |
-| `PROASSIST_API_URL/USERNAME/API_KEY` | do ProAssist | |
+| `PROASSIST_API_URL/USERNAME/API_KEY` | **do ProAssist** | bez `USERNAME` i `API_KEY` wizyty nie trafiają do ProAssist — czekają w kolejce (panel → zakładka **ProAssist**) i zostaną wysłane automatycznie po uzupełnieniu kluczy |
 | `PUBLIC_API_URL` | **do przypomnień** | publiczny adres API. Bez niej linki w mailach wskazują na `localhost` i są martwe |
 | `ENCRYPTION_KEY_PREVIOUS` | **tylko na czas migracji** | usunąć po kroku 4 |
 | `BOOKING_LEAD_MINUTES` | nie | minimalne wyprzedzenie rezerwacji, domyślnie 30 |

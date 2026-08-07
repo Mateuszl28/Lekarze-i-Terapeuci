@@ -2,6 +2,19 @@
 const PatientSubmission = require('../models/PatientSubmission');
 const DoctorApplication = require('../models/DoctorApplication');
 
+// Najczestsza przyczyna braku wizyty w ProAssist to zgloszenie oplacone, zanim
+// trafilo do konkretnego lekarza - w chwili platnosci nie bylo komu przypisac
+// wizyty. Przypisanie lekarza jest wiec momentem, w ktorym warto sprobowac od razu,
+// zamiast czekac na kolejny przebieg kolejki ponowien. Celowo bez await:
+// odpowiedz dla lekarza nie ma czekac na ProAssist, a nieudana proba i tak
+// zostaje w kolejce.
+function kolejkujWysylkeDoProassist(submission) {
+  if (submission.paymentStatus !== 'paid' || submission.proassistVisitId) return;
+  const proassistSyncService = require('../services/proassistSyncService');
+  proassistSyncService.ensureVisit(submission)
+    .catch(err => console.error('ProAssist ensureVisit (przypisanie lekarza):', err.message));
+}
+
 exports.assignBestDoctor = async ({ specialization, appointmentDate, appointmentTime }) => {
   const targetDate = appointmentDate ? new Date(appointmentDate) : new Date();
   const targetTime = appointmentTime || '12:00';
@@ -377,6 +390,7 @@ exports.claimPoolSubmission = async (req, res) => {
     if (sub.status !== 'pending') return res.status(400).json({ success: false, message: 'Only pending' });
     sub.assignedAdminId = req.user.id; sub.assignedAt = new Date(); sub.referralToPool = false; sub.pooledAt = null;
     await sub.save();
+    kolejkujWysylkeDoProassist(sub);
     res.json({ success: true, message: 'Claimed', data: { id: sub._id } });
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };
@@ -405,6 +419,7 @@ exports.reassignSubmission = async (req, res) => {
     if (sub.status === 'completed' || sub.status === 'cancelled') return res.status(400).json({ success: false, message: 'Cannot reassign' });
     sub.assignedAdminId = newDoctorUserId; sub.assignedAt = new Date(); sub.referralToPool = false; sub.pooledAt = null;
     await sub.save();
+    kolejkujWysylkeDoProassist(sub);
     res.json({ success: true, message: 'Reassigned' });
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };

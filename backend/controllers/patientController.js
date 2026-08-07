@@ -687,7 +687,7 @@ exports.getSubmissionById = async (req, res) => {
     const decryptedPatient = decryptObject(submission.encryptedData);
     let decryptedMedicalInfo = null; if (submission.encryptedMedicalInfo) decryptedMedicalInfo = decryptObject(submission.encryptedMedicalInfo);
     const leaveDetails = submission.submissionType === 'medical_leave' && decryptedMedicalInfo ? { ...decryptedMedicalInfo, diagnosis: decryptedMedicalInfo.diagnosis || '', icd10Code: decryptedMedicalInfo.icd10Code || '', diagnosisDescription: decryptedMedicalInfo.diagnosisDescription || '', leaveReason: decryptedMedicalInfo.leaveReason || null, leaveStartDate: decryptedMedicalInfo.leaveStartDate || null, leaveEndDate: decryptedMedicalInfo.leaveEndDate || null, isHospitalized: decryptedMedicalInfo.isHospitalized || null, hospitalName: decryptedMedicalInfo.hospitalName || '', additionalNotes: decryptedMedicalInfo.additionalNotes || '', followUpVisit: decryptedMedicalInfo.followUpVisit || null, followUpDate: decryptedMedicalInfo.followUpDate || null, isHospitalizedFlag: decryptedMedicalInfo.isHospitalized || null } : undefined;
-    res.json({ success: true, data: { id: submission._id, submissionType: submission.submissionType, status: submission.status, submittedAt: submission.submittedAt, submissionDate: submission.submissionDate, medicines: submission.medicines, patient: decryptedPatient, medicalInfo: decryptedMedicalInfo, leaveDetails, adminNotes: submission.adminNotes, reviewedAt: submission.reviewedAt, isRead: submission.isRead, paymentStatus: submission.paymentStatus, paidAt: submission.paidAt, appointmentDate: submission.appointmentDate, appointmentTime: submission.appointmentTime, consultationMethod: submission.consultationMethod, assignedAdminId: submission.assignedAdminId, specialization: submission.specialization, serviceType: submission.serviceType, referralToPool: submission.referralToPool, pooledAt: submission.pooledAt } });
+    res.json({ success: true, data: { id: submission._id, submissionType: submission.submissionType, status: submission.status, submittedAt: submission.submittedAt, submissionDate: submission.submissionDate, medicines: submission.medicines, patient: decryptedPatient, medicalInfo: decryptedMedicalInfo, leaveDetails, adminNotes: submission.adminNotes, reviewedAt: submission.reviewedAt, isRead: submission.isRead, paymentStatus: submission.paymentStatus, paidAt: submission.paidAt, appointmentDate: submission.appointmentDate, appointmentTime: submission.appointmentTime, consultationMethod: submission.consultationMethod, assignedAdminId: submission.assignedAdminId, specialization: submission.specialization, serviceType: submission.serviceType, referralToPool: submission.referralToPool, pooledAt: submission.pooledAt, proassistVisitId: submission.proassistVisitId, proassistSync: submission.proassistSync } });
   } catch (error) { console.error('Get submission by ID error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -807,4 +807,104 @@ exports.getSubmissionStats = async (req, res) => {
     const todayCount = await PatientSubmission.countDocuments({ submittedAt: { $gte: today } });
     res.json({ success: true, data: { byStatus: counts, submittedToday: todayCount, total: Object.values(counts).reduce((a, b) => a + b, 0) } });
   } catch (error) { console.error('Stats error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
+};
+// Reczne ponowienie wysylki wizyty do ProAssist dla jednego zgloszenia.
+// Zeruje licznik prob - administrator wywoluje to po usunieciu przyczyny bledu
+// (np. po powiazaniu lekarza ze specjalista ProAssist), wiec zgloszenie zaczyna
+// od nowa, nawet jesli wczesniej wyczerpalo automatyczne proby.
+exports.retryProassistSync = async (req, res) => {
+  try {
+    const submission = await PatientSubmission.findById(req.params.id);
+    if (!submission) return res.status(404).json({ success: false, message: 'Zgłoszenie nie zostało znalezione' });
+
+    if (submission.proassistVisitId) {
+      return res.json({
+        success: true,
+        message: 'Wizyta już istnieje w ProAssist',
+        data: { visitId: submission.proassistVisitId, status: 'synced' }
+      });
+    }
+
+    if (submission.paymentStatus !== 'paid') {
+      return res.status(409).json({
+        success: false,
+        message: `Zgłoszenie nie zostało opłacone (status płatności: ${submission.paymentStatus}) — wizyta nie może trafić do ProAssist.`
+      });
+    }
+
+    await PatientSubmission.updateOne(
+      { _id: submission._id },
+      { $set: { 'proassistSync.attempts': 0, 'proassistSync.status': 'pending', 'proassistSync.nextAttemptAt': null } }
+    );
+
+    // Odczyt po wyzerowaniu licznika - ensureVisit liczy kolejna probe od stanu,
+    // ktory dostanie w dokumencie.
+    const swiezy = await PatientSubmission.findById(submission._id);
+    const proassistSyncService = require('../services/proassistSyncService');
+    const wynik = await proassistSyncService.ensureVisit(swiezy);
+
+    const { logActivity } = require('../services/auditService');
+    logActivity({
+      req, action: 'status_change', entityType: 'PatientSubmission',
+      entityId: submission._id,
+      entityLabel: submission.orderNumber || String(submission._id),
+      changes: [{ field: 'proassistSync', from: 'ponowienie', to: wynik.ok ? 'wysłane' : 'błąd' }]
+    });
+
+    if (wynik.ok) {
+      return res.json({ success: true, message: 'Wizyta została utworzona w ProAssist', data: { visitId: wynik.visitId, status: 'synced' } });
+    }
+    return res.status(502).json({ success: false, message: `Wysyłka nieudana: ${wynik.reason}`, data: { status: 'pending' } });
+  } catch (error) {
+    console.error('Retry ProAssist sync error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Zaleglosci integracji z ProAssist: zgloszenia oplacone, ktore nie maja wizyty.
+// Bez tego widoku nieudana wysylka byla widoczna wylacznie w logach kontenera.
+exports.getProassistQueue = async (req, res) => {
+  try {
+    const zgloszenia = await PatientSubmission.find({
+      paymentStatus: 'paid',
+      proassistVisitId: null,
+      'proassistSync.status': { $in: ['pending', 'failed'] }
+    })
+      .sort({ paidAt: 1 })
+      .limit(200)
+      .populate('assignedAdminId', 'firstName lastName')
+      .select('orderNumber submissionType status paidAt appointmentDate appointmentTime assignedAdminId proassistSync');
+
+    const dane = zgloszenia.map(s => ({
+      id: s._id,
+      orderNumber: s.orderNumber,
+      submissionType: s.submissionType,
+      status: s.status,
+      paidAt: s.paidAt,
+      appointmentDate: s.appointmentDate,
+      appointmentTime: s.appointmentTime,
+      doctorName: s.assignedAdminId
+        ? `${s.assignedAdminId.firstName || ''} ${s.assignedAdminId.lastName || ''}`.trim()
+        : null,
+      syncStatus: s.proassistSync?.status || 'pending',
+      attempts: s.proassistSync?.attempts || 0,
+      lastError: s.proassistSync?.lastError || null,
+      lastAttemptAt: s.proassistSync?.lastAttemptAt || null,
+      nextAttemptAt: s.proassistSync?.nextAttemptAt || null
+    }));
+
+    const proassistSyncService = require('../services/proassistSyncService');
+    res.json({
+      success: true,
+      data: {
+        integracjaSkonfigurowana: proassistSyncService.isConfigured(),
+        oczekujace: dane.filter(d => d.syncStatus === 'pending').length,
+        bledy: dane.filter(d => d.syncStatus === 'failed').length,
+        zgloszenia: dane
+      }
+    });
+  } catch (error) {
+    console.error('ProAssist queue error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
 };

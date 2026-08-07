@@ -21,13 +21,18 @@ async function testProassistAvailability() {
     let venueId = doctor.proassistVenueId || 1;
     let serviceId = 1;
 
+    // Usluge podajemy jako pierwszy argument, np.:
+    //   node test-proassist-slots.js "L4 online"
+    // Bez niej skrypt pokaze, ktora usluge dobralby system i jakie sa dostepne -
+    // to najszybszy sposob sprawdzenia, czy mapowanie uslug jest poprawne.
+    const zamowiona = process.argv[2] || null;
     try {
-      const servicesData = await proassistClient.getSpecialistServices(doctor.proassistId);
-      const services = Array.isArray(servicesData) ? servicesData : (servicesData.member || []);
-      if (services.length > 0) {
-        serviceId = parseInt(services[0].id || services[0].serviceId, 10) || 1;
-      }
-      console.log('Using Service ID:', serviceId);
+      const { resolveServiceId } = require('./services/proassistServices');
+      const wybor = await resolveServiceId(doctor.proassistId, { serviceType: zamowiona });
+      console.log('Usługi specjalisty:', wybor.dostepne.join(' | ') || 'brak');
+      console.log(`Dobrana usługa dla "${zamowiona || '(nie podano)'}":`,
+        wybor.id ? `${wybor.id} "${wybor.name}" (${wybor.sposob})` : `BRAK (${wybor.sposob})`);
+      if (wybor.id) serviceId = wybor.id;
     } catch (e) {
       console.error("Could not fetch services for specialist", e.message);
     }

@@ -60,6 +60,13 @@ npm test
   następuje wyłącznie na podstawie zdarzenia z bramki, z weryfikacją podpisu —
   bez zmiennej `STRIPE_WEBHOOK_SECRET` żadne zamówienie nie zostanie oznaczone
   jako opłacone.
+- **ProAssist.** Wizyta powstaje w ProAssist po zaksięgowaniu płatności. Nieudana
+  wysyłka nie przepada: zgłoszenie trafia do kolejki i jest ponawiane w rosnących
+  odstępach (`services/proassistRetryService.js`), a przypisanie lekarza próbuje
+  wysyłki od razu. Stan integracji — co i dlaczego nie trafiło do ProAssist — jest
+  w panelu administratora w zakładce **ProAssist**, razem z ręcznym ponowieniem.
+  Bez `PROASSIST_USERNAME` i `PROASSIST_API_KEY` zgłoszenia się kolejkują, ale nie
+  są wysyłane.
 - **Dane pacjentów** są szyfrowane algorytmem AES-256-GCM. Zmiana
   `ENCRYPTION_KEY` wymaga uruchomienia migracji `migrate-reencrypt.js` — bez niej
   istniejące dane staną się nieczytelne.
