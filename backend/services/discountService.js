@@ -5,6 +5,12 @@ const DiscountCode = require('../models/DiscountCode');
 // dostaje ten rabat, a polecajacy osobno punkty (po oplaceniu, przez referredBy).
 const REFERRAL_DISCOUNT_PERCENT = parseInt(process.env.REFERRAL_DISCOUNT_PERCENT, 10) || 10;
 
+// Czy kod handlowca wymaga akceptacji administratora, zanim zadziała w kasie.
+// Czytane przy każdym wywołaniu, nie raz przy starcie - dzięki temu przełączenie
+// nie wymaga restartu procesu.
+const wymagaAkceptacji = () =>
+  String(process.env.DISCOUNT_REQUIRE_APPROVAL || '').toLowerCase() === 'true';
+
 // Sprawdza, czy podany kod to czyjs kod polecajacy i - jesli tak - zwraca rabat
 // procentowy. Zwraca null, gdy to nie kod polecajacy (wtedy leci dalej "nie istnieje").
 async function referralDiscount(code, baseAmount, ctx) {
@@ -65,7 +71,13 @@ async function applyDiscount(rawCode, baseAmount, ctx = {}) {
     return { ok: false, message: 'Ten kod rabatowy jest nieaktywny.' };
   }
 
-  if (discount.approved === false) {
+  // Obieg akceptacji kodów handlowca jest domyślnie WYŁĄCZONY.
+  //
+  // Włączony domyślnie okazał się pułapką: kody zakładane przez handlowców
+  // przestawały działać w checkoucie, a nikt nie wiedział dlaczego - komunikat
+  // widział wyłącznie pacjent przy zamówieniu, nie autor kodu. Kto chce tej
+  // kontroli, włącza ją świadomie przez DISCOUNT_REQUIRE_APPROVAL=true.
+  if (wymagaAkceptacji() && discount.approved === false) {
     return { ok: false, message: 'Ten kod rabatowy nie został jeszcze zatwierdzony.' };
   }
 
@@ -202,4 +214,4 @@ async function redeemDiscount(code, { userId, email, submissionId, amountOff }) 
   return true;
 }
 
-module.exports = { applyDiscount, redeemDiscount };
+module.exports = { applyDiscount, redeemDiscount, wymagaAkceptacji };

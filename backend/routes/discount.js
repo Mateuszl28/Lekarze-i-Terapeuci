@@ -2,6 +2,7 @@ const express = require('express');
 const { auth, optionalAuth, isAdministrator, isSalesOrAdmin } = require('../middlewares/authMiddleware');
 const DiscountCode = require('../models/DiscountCode');
 const { logActivity, policzZmiany } = require('../services/auditService');
+const { wymagaAkceptacji } = require('../services/discountService');
 
 const router = express.Router();
 
@@ -116,8 +117,10 @@ router.post('/', auth, isSalesOrAdmin, async (req, res) => {
     const payload = await buildDiscountPayload(req.body, req.user?.id, {
       isAdmin, actorId: req.user?.id, nowy: true
     });
-    // Kod handlowca czeka na zatwierdzenie admina; kod admina jest od razu zatwierdzony.
-    payload.approved = isAdmin;
+    // Kod handlowca czeka na zatwierdzenie admina TYLKO gdy obieg akceptacji jest
+    // wlaczony (DISCOUNT_REQUIRE_APPROVAL=true). Domyslnie kod dziala od razu -
+    // patrz komentarz w services/discountService.js.
+    payload.approved = isAdmin || !wymagaAkceptacji();
     const discount = new DiscountCode(payload);
     await discount.save();
 
@@ -170,7 +173,7 @@ router.post('/bulk', auth, isSalesOrAdmin, async (req, res) => {
     delete base.code;
     base.assignedToEmail = null;
     base.assignedToUser = null;
-    base.approved = isAdmin; // pula handlowca czeka na zatwierdzenie
+    base.approved = isAdmin || !wymagaAkceptacji(); // pula czeka tylko przy wlaczonym obiegu
 
     const safePrefix = (prefix || 'KOD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'KOD';
 
