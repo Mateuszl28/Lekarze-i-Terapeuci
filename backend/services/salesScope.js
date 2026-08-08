@@ -21,8 +21,31 @@ async function salesScope(userId) {
   const placowki = await Placowka.find({ acquiredBy: { $in: memberIds } }).select('_id').lean();
   const placowkaIds = placowki.map(p => p._id);
 
-  const codes = placowkaIds.length
-    ? (await DiscountCode.find({ placowka: { $in: placowkaIds } }).select('code').lean()).map(c => c.code)
+  // Konta logowania czlonkow sieci - po nich znajdujemy kody wlasne handlowcow.
+  const konta = await SalesMember.find({ _id: { $in: memberIds } }).select('user').lean();
+  const userIds = konta.map(k => k.user).filter(Boolean);
+
+  // Kody sieci to DWA zbiory, nie jeden:
+  //  - kody przypisane do placowek tej sieci,
+  //  - kody NALEZACE do handlowcow tej sieci (salesOwner albo, gdy go brak, createdBy).
+  // Wczesniej brany byl tylko pierwszy zbior, wiec handlowiec widzial w panelu
+  // prowizje z wlasnych kodow, ale nie widzial zamowien, ktore ja wygenerowaly.
+  const warunki = [];
+  if (placowkaIds.length) warunki.push({ placowka: { $in: placowkaIds } });
+  if (userIds.length) {
+    warunki.push({ salesOwner: { $in: userIds } });
+    // `createdBy` tylko dla kodow bez jawnego wlasciciela - inaczej kod przepisany
+    // innemu handlowcowi wracalby takze do tego, kto go zalozyl.
+    warunki.push({ salesOwner: null, createdBy: { $in: userIds } });
+  }
+
+  const codes = warunki.length
+    ? (await DiscountCode.find({ $or: warunki }).select('code salesOwner createdBy assignedToUser placowka').lean())
+      // Kody z programu polecen (tworca = adresat) to wlasna znizka uzytkownika,
+      // a nie sprzedaz - tak samo jak przy liczeniu obrotu.
+      .filter(c => c.placowka || c.salesOwner ||
+        !(c.assignedToUser && String(c.assignedToUser) === String(c.createdBy)))
+      .map(c => c.code)
     : [];
 
   return { member: me, memberIds, placowkaIds, codes };

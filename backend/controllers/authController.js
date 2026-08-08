@@ -38,7 +38,7 @@ const generateRefreshToken = (userId) => {
 
 exports.register = async (req, res) => {
   try {
-    const { firstName, lastName, email, password, phone, referralCode } = req.body;
+    const { firstName, lastName, email, password, phone, referralCode, salesCode } = req.body;
 
     // Walidacja hasla JAWNEGO, przed wyliczeniem skrotu. Deklaracja minlength
     // w modelu dziala na skrocie bcrypt (zawsze 60 znakow), wiec nie sprawdza
@@ -71,13 +71,30 @@ exports.register = async (req, res) => {
       }
     }
 
+    // Kod handlowca. W odroznieniu od kodu polecajacego powyzej BLOKUJE rejestracje,
+    // gdy jest bledny: osoba wpisala go swiadomie, licząc na rabat, wiec ciche
+    // pominiecie zostawiloby ja bez rabatu i bez informacji dlaczego.
+    let salesReferrer = null, salesDiscountCode = null;
+    if (salesCode && String(salesCode).trim()) {
+      const { resolveSalesCode } = require('../services/salesReferralService');
+      const wynik = await resolveSalesCode(salesCode);
+      if (!wynik.ok) {
+        return res.status(400).json({ success: false, message: `Kod handlowca: ${wynik.message}` });
+      }
+      salesReferrer = wynik.ownerUserId;
+      salesDiscountCode = wynik.discount.code;
+    }
+
     const user = await User.create({
       firstName,
       lastName,
       email,
       password: hashedPassword,
       phone,
-      referredBy
+      referredBy,
+      salesReferrer,
+      salesDiscountCode,
+      salesReferredAt: salesReferrer ? new Date() : null
     });
 
     const accessToken = generateAccessToken(user._id);
@@ -331,7 +348,7 @@ exports.changePassword = async (req, res) => {
 // handlowca przez administratora. Auto-login jak przy zwyklej rejestracji.
 exports.registerPlacowka = async (req, res) => {
   try {
-    const { placowkaName, type, nip, address, firstName, lastName, email, phone, password } = req.body;
+    const { placowkaName, type, nip, address, firstName, lastName, email, phone, password, salesCode } = req.body;
 
     if (!placowkaName || !String(placowkaName).trim()) {
       return res.status(400).json({ success: false, message: 'Podaj nazwę placówki.' });
@@ -353,8 +370,38 @@ exports.registerPlacowka = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Konto z tym adresem e-mail lub telefonem już istnieje.' });
     }
 
+    // Kod handlowca przypisuje placowke do jego sieci. Sprawdzamy PRZED zalozeniem
+    // konta - inaczej przy blednym kodzie zostawalby uzytkownik bez placowki.
+    let opiekun = null, opiekunUserId = null, kodOpiekuna = null;
+    if (salesCode && String(salesCode).trim()) {
+      const { resolveSalesCode } = require('../services/salesReferralService');
+      const wynik = await resolveSalesCode(salesCode);
+      if (!wynik.ok) {
+        return res.status(400).json({ success: false, message: `Kod handlowca: ${wynik.message}` });
+      }
+      // Placowke moze obslugiwac wylacznie Przedstawiciel (poziom 2) - egzekwuje to
+      // walidacja modelu Placowka. Bez tej kontroli kod Dyrektora wywracalby
+      // rejestracje bledem walidacji, ktorego rejestrujacy nie umialby zinterpretowac.
+      if (wynik.member.level !== 'representative') {
+        return res.status(400).json({
+          success: false,
+          message: 'Kod handlowca: placówkę może przypisać wyłącznie przedstawiciel. Poproś o kod swojego opiekuna handlowego.'
+        });
+      }
+      opiekun = wynik.member;
+      opiekunUserId = wynik.ownerUserId;
+      kodOpiekuna = wynik.discount.code;
+    }
+
     const hashed = await User.hashPassword(password);
-    const user = await User.create({ firstName, lastName, email: emailLower, phone: phone || '', password: hashed, role: 'user' });
+    const user = await User.create({
+      firstName, lastName, email: emailLower, phone: phone || '', password: hashed, role: 'user',
+      // Osoba kontaktowa placowki jest takze klientem handlowca - dzieki temu jej
+      // wlasne zamowienia licza sie tak samo jak zamowienia zlozone z kodu placowki.
+      salesReferrer: opiekunUserId,
+      salesDiscountCode: kodOpiekuna,
+      salesReferredAt: opiekunUserId ? new Date() : null
+    });
 
     const Placowka = require('../models/Placowka');
     await Placowka.create({
@@ -362,7 +409,11 @@ exports.registerPlacowka = async (req, res) => {
       nip: nip || null, address: address || null,
       contactPerson: `${firstName} ${lastName}`.trim(),
       email: emailLower, phone: phone || null,
-      approved: false, acquiredBy: null
+      approved: false,
+      // Przypisanie do przedstawiciela, ktorego kod podano. Historia przypisan
+      // jest wymagana do rozliczen wstecznych (specyfikacja, pkt 3.6).
+      acquiredBy: opiekun ? opiekun._id : null,
+      assignmentHistory: opiekun ? [{ representative: opiekun._id, from: new Date() }] : []
     });
 
     // Auto-login (spojnie z register).

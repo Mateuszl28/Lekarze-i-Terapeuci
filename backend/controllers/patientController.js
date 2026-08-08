@@ -1,14 +1,30 @@
 const PatientSubmission = require('../models/PatientSubmission');
 const { encryptObject, decryptObject } = require('../utils/encryption');
 const { validatePESEL } = require('../utils/peselValidator');
-const Stripe = require('stripe');
+const paymentGateway = require('../services/paymentGateway');
 const emailService = require('../services/emailService');
 const { assignBestDoctor } = require('./doctorController');
 const routingService = require('../services/routingService');
 const DiscountCode = require('../models/DiscountCode');
 
-const stripeSecret = process.env.STRIPE_SECRET_KEY;
-const stripe = stripeSecret ? new Stripe(stripeSecret) : null;
+// Kod rabatowy do zastosowania w zamowieniu.
+//
+// Osoba, ktora zarejestrowala sie z kodem handlowca, ma go zapisanego na koncie
+// (User.salesDiscountCode) i dostaje go automatycznie przy KAZDYM zamowieniu -
+// bez przepisywania kodu recznie. Kod wpisany w formularzu ma pierwszenstwo:
+// klient moze uzyc innego, lepszego kodu, a my nie nadpisujemy jego wyboru.
+async function kodDoZastosowania(recznyKod, userId) {
+  if (recznyKod && String(recznyKod).trim()) return { kod: recznyKod, zKonta: false };
+  if (!userId) return { kod: null, zKonta: false };
+  try {
+    const User = require('../models/User');
+    const konto = await User.findById(userId).select('salesDiscountCode');
+    if (konto?.salesDiscountCode) return { kod: konto.salesDiscountCode, zKonta: true };
+  } catch (e) {
+    console.error('kodDoZastosowania:', e.message);
+  }
+  return { kod: null, zKonta: false };
+}
 
 function normalizePatient(patient = {}) {
   if (patient.contact) return patient;
@@ -151,15 +167,23 @@ exports.createSubmission = async (req, res) => {
     let amountInGroszy = baseAmountInGroszy;
     let appliedDiscountCode = null;
 
-    if (discountCode) {
+    // Kod z formularza albo - gdy pusty - kod handlowca zapisany na koncie klienta.
+    const { kod: kodDoUzycia, zKonta } = await kodDoZastosowania(discountCode, finalUserId);
+
+    if (kodDoUzycia) {
       const { applyDiscount } = require('../services/discountService');
-      const result = await applyDiscount(discountCode, baseAmountInGroszy, {
-        userId: req.user?.id || null,
+      const result = await applyDiscount(kodDoUzycia, baseAmountInGroszy, {
+        userId: finalUserId || null,
         email: normalizedPatient.contact?.email || null
       });
       if (result.ok) {
         amountInGroszy = result.finalAmount;
         appliedDiscountCode = result.code;
+      } else if (zKonta) {
+        // Kod z konta przestal dzialac (wygasl, wyczerpal limit). Zamowienie idzie
+        // dalej po cenie regularnej - klient go nie wpisywal, wiec komunikat o
+        // bledzie kodu bylby dla niego niezrozumialy. Odnotowujemy w logu.
+        console.warn(`Kod handlowca "${kodDoUzycia}" z konta ${finalUserId} nie zostal zastosowany: ${result.message}`);
       } else {
         // Nieprawidlowy kod nie moze byc po cichu pominiety - wczesniej klient widzial
         // w przegladarce obnizona cene, a obciazany byl pelna kwota bez zadnego komunikatu.
@@ -167,37 +191,42 @@ exports.createSubmission = async (req, res) => {
       }
     }
 
+    // Kwoty i uzyty kod zapisujemy ZAWSZE, przed rozmowa z bramka. Wczesniej caly
+    // ten zapis siedzial w galezi Stripe, wiec gdy bramka byla niedostepna albo
+    // nieskonfigurowana, zgloszenie nie pamietalo ani kwoty, ani uzytego kodu -
+    // i pozniejsze rozliczenie (uzycie kodu, obrot handlowca) nie mialo czego naliczyc.
+    submission.baseAmount = baseAmountInGroszy;
+    submission.discountAmount = baseAmountInGroszy - amountInGroszy;
+    submission.finalAmount = amountInGroszy;
+    submission.discountCode = appliedDiscountCode;
+    await submission.save();
+
     let payment = null;
-    if (stripe) {
-      const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      const productName = serviceType || 'Opłata za usługę medyczną';
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-        line_items: [{ price_data: { currency: 'pln', product_data: { name: productName, description: `${submission.orderNumber}` }, unit_amount: amountInGroszy }, quantity: 1 }],
-        success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-        cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-        // Metadane trzeba powielic na PaymentIntent. Stripe NIE kopiuje metadanych sesji
-        // na powiazany PaymentIntent, przez co zdarzenia payment_intent.* przychodzily
-        // bez submissionId i byly po cichu ignorowane.
-        payment_intent_data: {
-          metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
+    if (paymentGateway.isConfigured()) {
+      const checkout = await paymentGateway.createCheckout({
+        submission,
+        amount: amountInGroszy,
+        description: serviceType || 'Opłata za usługę medyczną',
+        buyer: {
+          email: normalizedPatient.contact?.email || null,
+          firstName: normalizedPatient.contact?.firstName || null,
+          lastName: normalizedPatient.contact?.lastName || null
         },
+        customerIp: paymentGateway.clientIp(req)
       });
 
       // Zapis stanu platnosci na zgloszeniu, zeby dalo sie je pozniej zrekoncyliowac
       // z bramka i pokazac w panelu jako "oczekujaca".
-      submission.paymentSessionId = session.id;
-      submission.paymentProvider = 'stripe';
+      submission.paymentProvider = checkout.provider;
+      submission.paymentSessionId = checkout.sessionId;
+      submission.payuOrderId = checkout.orderId;
       submission.paymentStatus = 'pending';
-      submission.baseAmount = baseAmountInGroszy;
-      submission.discountAmount = baseAmountInGroszy - amountInGroszy;
-      submission.finalAmount = amountInGroszy;
-      submission.discountCode = appliedDiscountCode;
       submission.lastPaymentAttemptAt = new Date();
       await submission.save();
 
-      payment = { paymentUrl: session.url, sessionId: session.id, amount: amountInGroszy };
+      payment = { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: amountInGroszy };
+    } else {
+      console.error('Nie utworzono platnosci - brak skonfigurowanej bramki.', paymentGateway.diagnoza());
     }
 
     if (assignedDoctorId) {
@@ -338,45 +367,56 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
     let amountInGroszy = baseAmountInGroszy;
     let appliedDiscountCode = null;
 
-    if (discountCode) {
+    // Jak w createSubmission: pusty kod w formularzu => kod handlowca z konta klienta.
+    const { kod: kodDoUzycia, zKonta } = await kodDoZastosowania(discountCode, finalUserId);
+
+    if (kodDoUzycia) {
       const { applyDiscount } = require('../services/discountService');
-      const result = await applyDiscount(discountCode, baseAmountInGroszy, {
-        userId: req.user?.id || null,
+      const result = await applyDiscount(kodDoUzycia, baseAmountInGroszy, {
+        userId: finalUserId || null,
         email: normalizedPatient.contact?.email || null
       });
       if (result.ok) {
         amountInGroszy = result.finalAmount;
         appliedDiscountCode = result.code;
+      } else if (zKonta) {
+        console.warn(`Kod handlowca "${kodDoUzycia}" z konta ${finalUserId} nie zostal zastosowany: ${result.message}`);
       } else {
         return res.status(400).json({ success: false, message: result.message });
       }
     }
 
+    // Kwoty i kod zapisujemy przed rozmowa z bramka - patrz komentarz w createSubmission.
+    submission.baseAmount = baseAmountInGroszy;
+    submission.discountAmount = baseAmountInGroszy - amountInGroszy;
+    submission.finalAmount = amountInGroszy;
+    submission.discountCode = appliedDiscountCode;
+    await submission.save();
+
     let payment = null;
-    if (stripe) {
-      const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-        line_items: [{ price_data: { currency: 'pln', product_data: { name: payload.serviceType || 'L4 online', description: `${submission.orderNumber}` }, unit_amount: amountInGroszy }, quantity: 1 }],
-        success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-        cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-        payment_intent_data: {
-          metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
+    if (paymentGateway.isConfigured()) {
+      const checkout = await paymentGateway.createCheckout({
+        submission,
+        amount: amountInGroszy,
+        description: payload.serviceType || 'L4 online',
+        buyer: {
+          email: normalizedPatient.contact?.email || null,
+          firstName: normalizedPatient.contact?.firstName || null,
+          lastName: normalizedPatient.contact?.lastName || null
         },
+        customerIp: paymentGateway.clientIp(req)
       });
 
-      submission.paymentSessionId = session.id;
-      submission.paymentProvider = 'stripe';
+      submission.paymentProvider = checkout.provider;
+      submission.paymentSessionId = checkout.sessionId;
+      submission.payuOrderId = checkout.orderId;
       submission.paymentStatus = 'pending';
-      submission.baseAmount = baseAmountInGroszy;
-      submission.discountAmount = baseAmountInGroszy - amountInGroszy;
-      submission.finalAmount = amountInGroszy;
-      submission.discountCode = appliedDiscountCode;
       submission.lastPaymentAttemptAt = new Date();
       await submission.save();
 
-      payment = { paymentUrl: session.url, sessionId: session.id, amount: amountInGroszy };
+      payment = { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: amountInGroszy };
+    } else {
+      console.error('Nie utworzono platnosci - brak skonfigurowanej bramki.', paymentGateway.diagnoza());
     }
 
     if (assignedDoctorId) {
@@ -439,30 +479,45 @@ exports.createPaymentSessionForSubmission = async (req, res) => {
     const { getServicePrice } = require('../services/pricing');
     const amountInGroszy = submission.finalAmount ?? getServicePrice(submission.serviceType).amount;
 
-    if (!stripe) return res.status(500).json({ success: false, message: 'Stripe not configured' });
+    if (!paymentGateway.isConfigured()) {
+      console.error('Ponowienie platnosci niemozliwe - brak bramki.', paymentGateway.diagnoza());
+      return res.status(500).json({ success: false, message: 'Płatności nie są skonfigurowane' });
+    }
 
-    const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const productName = submission.serviceType
       || (submission.submissionType === 'prescription' ? 'Opłata za receptę' : 'Opłata za L4');
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-      line_items: [{ price_data: { currency: 'pln', product_data: { name: productName, description: `${submission.orderNumber}` }, unit_amount: Math.round(amountInGroszy) }, quantity: 1 }],
-      success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-      cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-      metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-      payment_intent_data: {
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
-      },
+
+    // Dane kupujacego sa zaszyfrowane - PayU potrzebuje adresu e-mail platnika.
+    // Blad odszyfrowania nie moze zablokowac platnosci: e-mail jest opcjonalny.
+    let buyer;
+    try {
+      const dane = decryptObject(submission.encryptedData);
+      buyer = {
+        email: dane.contact?.email || null,
+        firstName: dane.contact?.firstName || null,
+        lastName: dane.contact?.lastName || null
+      };
+    } catch (e) {
+      console.warn('Ponowienie platnosci: nie udalo sie odczytac danych platnika -', e.message);
+    }
+
+    const checkout = await paymentGateway.createCheckout({
+      submission,
+      amount: Math.round(amountInGroszy),
+      description: productName,
+      buyer,
+      customerIp: paymentGateway.clientIp(req)
     });
 
-    submission.paymentSessionId = session.id;
-    submission.paymentProvider = 'stripe';
+    submission.paymentProvider = checkout.provider;
+    submission.paymentSessionId = checkout.sessionId;
+    submission.payuOrderId = checkout.orderId;
     submission.paymentStatus = 'pending';
     submission.finalAmount = Math.round(amountInGroszy);
     submission.lastPaymentAttemptAt = new Date();
     await submission.save();
 
-    res.json({ success: true, data: { payment: { paymentUrl: session.url, sessionId: session.id, amount: Math.round(amountInGroszy) } } });
+    res.json({ success: true, data: { payment: { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: Math.round(amountInGroszy) } } });
   } catch (error) { console.error('Payment session error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -470,20 +525,13 @@ exports.createPaymentSessionForSubmission = async (req, res) => {
 // Dyrektor obejmuje placowki wszystkich swoich przedstawicieli. Pusta lista =
 // handlowiec bez przypisanych placowek nie widzi zadnych transakcji.
 async function salesOwnCodes(userId) {
-  const SalesMember = require('../models/SalesMember');
-  const Placowka = require('../models/Placowka');
-  const DiscountCode = require('../models/DiscountCode');
-  const me = await SalesMember.findOne({ user: userId }).select('_id level');
-  if (!me) return [];
-  let acquirerIds = [me._id];
-  if (me.level === 'director') {
-    const reps = await SalesMember.find({ parent: me._id }).select('_id');
-    acquirerIds = acquirerIds.concat(reps.map(r => r._id));
-  }
-  const placowki = await Placowka.find({ acquiredBy: { $in: acquirerIds } }).select('_id');
-  if (!placowki.length) return [];
-  const codes = await DiscountCode.find({ placowka: { $in: placowki.map(p => p._id) } }).select('code');
-  return codes.map(c => c.code);
+  // Jedna definicja zakresu sieci handlowca dla calego panelu (services/salesScope.js).
+  // Wczesniej ta funkcja miala wlasna, wezsza kopie logiki - liczyla wylacznie kody
+  // placowek, wiec lista transakcji handlowca nie pokazywala zamowien z jego
+  // wlasnych kodow, mimo ze wchodzily one do jego obrotu i prowizji.
+  const { salesScope } = require('../services/salesScope');
+  const { codes } = await salesScope(userId);
+  return codes;
 }
 
 exports.getSubmissions = async (req, res) => {

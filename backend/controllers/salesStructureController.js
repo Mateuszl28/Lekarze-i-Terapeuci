@@ -348,8 +348,10 @@ exports.getStructureTree = async (req, res) => {
       .lean();
     const placowki = await Placowka.find().lean();
 
-    // Modul "obrot wlasny": realny obrot biezacego miesiaca per placowka -> rep -> dyrektor.
-    const obrotMiesiacMap = await obrotPerPlacowka(poczatekMiesiaca());
+    // Modul "obrot wlasny": realny obrot biezacego miesiaca - z placowek
+    // (placowka -> rep -> dyrektor) oraz z wlasnych kodow czlonka struktury.
+    const { perPlacowka: obrotMiesiacMap, perMember: obrotKodyMiesiac } =
+      await obrotStruktury(poczatekMiesiaca());
 
     // Placowki pogrupowane wg Przedstawiciela + obrot miesieczny per przedstawiciel.
     const placowkiWgRep = {};
@@ -376,8 +378,10 @@ exports.getStructureTree = async (req, res) => {
         dyrektorzy.push(wezel);
       } else {
         wezel.placowki = placowkiWgRep[String(m._id)] || [];
-        wezel.obrotWlasny = obrotRepMiesiac[String(m._id)] || 0; // obrot wlasnych placowek (biez. miesiac)
-        // Przedstawiciel: 4/6/8% od obrotu wlasnych placowek.
+        // Obrot wlasny (biez. miesiac) = placowki + wlasne kody rabatowe.
+        wezel.obrotKody = obrotKodyMiesiac[String(m._id)] || 0;
+        wezel.obrotWlasny = (obrotRepMiesiac[String(m._id)] || 0) + wezel.obrotKody;
+        // Przedstawiciel: 4/6/8% od obrotu wlasnego (placowki + wlasne kody).
         wezel.prognozowanyPrzychod = prowizjaPlacowek(wezel.obrotWlasny);
         wezel.stawkaProwizji = efektywna(wezel.prognozowanyPrzychod, wezel.obrotWlasny);
         const key = String(m.parent);
@@ -388,8 +392,10 @@ exports.getStructureTree = async (req, res) => {
     for (const d of dyrektorzy) {
       d.przedstawiciele = repsWgDir[String(d.id)] || [];
       d.aktywniPrzedstawiciele = d.przedstawiciele.filter(r => r.isActive).length;
-      // Obrot sieci wlasnej dyrektora = obrot calego zespolu (biezacy miesiac).
-      d.obrotWlasny = d.przedstawiciele.reduce((s, r) => s + (r.obrotWlasny || 0), 0);
+      // Obrot sieci wlasnej dyrektora = obrot calego zespolu (biezacy miesiac)
+      // powiekszony o obrot z kodow, ktore dyrektor wystawil sam.
+      d.obrotKody = obrotKodyMiesiac[String(d.id)] || 0;
+      d.obrotWlasny = d.przedstawiciele.reduce((s, r) => s + (r.obrotWlasny || 0), 0) + d.obrotKody;
       // Dyrektor: 1/1,5/2% od obrotu zespolu.
       d.prognozowanyPrzychod = prowizjaZespolu(d.obrotWlasny);
       d.stawkaProwizji = efektywna(d.prognozowanyPrzychod, d.obrotWlasny);
@@ -471,15 +477,61 @@ function poczatekMiesiaca() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-// Obrot per placowka (grosze) z oplaconych zamowien. Gdy podano `od` (Date),
+// Obrot struktury (grosze) z oplaconych zamowien. Gdy podano `od` (Date),
 // liczymy tylko zamowienia z data >= od (data platnosci, fallback zlozenia).
-async function obrotPerPlacowka(od) {
+//
+// Zrodlem obrotu jest kod rabatowy uzyty w zamowieniu (PatientSubmission.discountCode).
+// Kod trafia do rozliczen dwiema drogami - kazdy kod liczy sie DOKLADNIE RAZ:
+//   1) kod przypisany do placowki (DiscountCode.placowka) -> obrot tej placowki,
+//      a przez `Placowka.acquiredBy` - jej Przedstawiciela,
+//   2) kod bez placowki, utworzony przez handlowca (DiscountCode.createdBy) ->
+//      obrot wlasny tego handlowca.
+// Droga (2) jest tu istotniejsza: kody handlowcow powstaja w panelu rabatow, ktory
+// nie ma pola "placowka", wiec bez niej obrot z wlasnego kodu handlowca przepadal.
+// Kody utworzone przez administratora nie naleza do zadnego czlonka struktury
+// i do rozliczen nie wchodza.
+//
+// Zwraca { perPlacowka: {placowkaId: grosze}, perMember: {salesMemberId: grosze} }.
+async function obrotStruktury(od) {
   const DiscountCode = require('../models/DiscountCode');
   const PatientSubmission = require('../models/PatientSubmission');
-  const kody = await DiscountCode.find({ placowka: { $ne: null } }).select('code placowka').lean();
-  const kodToPlacowka = {}; const codeStrings = [];
-  for (const k of kody) { kodToPlacowka[k.code] = String(k.placowka); codeStrings.push(k.code); }
-  if (!codeStrings.length) return {};
+
+  const kody = await DiscountCode.find({
+    $or: [{ placowka: { $ne: null } }, { createdBy: { $ne: null } }, { salesOwner: { $ne: null } }]
+  }).select('code placowka createdBy salesOwner assignedToUser').lean();
+  if (!kody.length) return { perPlacowka: {}, perMember: {} };
+
+  // Wlascicielem obrotu jest `salesOwner` (handlowiec, do ktorego kod nalezy),
+  // a gdy go nie ustawiono - tworca kodu. Kolejnosc jest istotna: kod wystawiony
+  // przez administratora DLA handlowca ma createdBy=admin, wiec bez salesOwner
+  // obrot nie trafilby do nikogo w strukturze.
+  const wlascicielKodu = (k) => k.salesOwner || k.createdBy;
+  const userIds = kody.filter(k => !k.placowka && wlascicielKodu(k)).map(k => wlascicielKodu(k));
+  const czlonkowie = userIds.length
+    ? await SalesMember.find({ user: { $in: userIds } }).select('_id user').lean()
+    : [];
+  const userToMember = {};
+  for (const m of czlonkowie) userToMember[String(m.user)] = String(m._id);
+
+  // Przypisanie do placowki ma pierwszenstwo - dzieki temu obrot z jednego kodu
+  // nie zostanie policzony jednoczesnie placowce i tworcy kodu.
+  const kodDoPlacowki = {}, kodDoCzlonka = {}, codeStrings = [];
+  for (const k of kody) {
+    if (k.placowka) {
+      kodDoPlacowki[k.code] = String(k.placowka);
+    } else {
+      // Kod z programu polecen (affiliateService) ma tworce = adresata i jest
+      // wlasna znizka uzytkownika, a nie sprzedaza - do obrotu nie wchodzi.
+      // Jawnie wskazany wlasciciel ma pierwszenstwo przed ta regula.
+      if (!k.salesOwner && k.assignedToUser && String(k.assignedToUser) === String(k.createdBy)) continue;
+      const memberId = userToMember[String(wlascicielKodu(k))];
+      if (!memberId) continue; // kod spoza struktury (np. admina) - pomijamy
+      kodDoCzlonka[k.code] = memberId;
+    }
+    codeStrings.push(k.code);
+  }
+  if (!codeStrings.length) return { perPlacowka: {}, perMember: {} };
+
   const pipeline = [
     { $match: { discountCode: { $in: codeStrings }, paymentStatus: 'paid' } },
     { $addFields: { dt: { $ifNull: ['$paidAt', '$submittedAt'] } } }
@@ -487,9 +539,16 @@ async function obrotPerPlacowka(od) {
   if (od) pipeline.push({ $match: { dt: { $gte: od } } });
   pipeline.push({ $group: { _id: '$discountCode', obrot: { $sum: '$finalAmount' } } });
   const agg = await PatientSubmission.aggregate(pipeline);
-  const map = {};
-  for (const a of agg) { const pid = kodToPlacowka[a._id]; if (pid) map[pid] = (map[pid] || 0) + (a.obrot || 0); }
-  return map;
+
+  const perPlacowka = {}, perMember = {};
+  for (const a of agg) {
+    const kwota = a.obrot || 0;
+    const pid = kodDoPlacowki[a._id];
+    if (pid) { perPlacowka[pid] = (perPlacowka[pid] || 0) + kwota; continue; }
+    const mid = kodDoCzlonka[a._id];
+    if (mid) perMember[mid] = (perMember[mid] || 0) + kwota;
+  }
+  return { perPlacowka, perMember };
 }
 
 /**
@@ -502,8 +561,9 @@ async function obrotPerPlacowka(od) {
  */
 exports.getCommissions = async (req, res) => {
   try {
-    const obrotPlacowki = await obrotPerPlacowka();               // laczny (placowki + widok rep)
-    const obrotMiesiac = await obrotPerPlacowka(poczatekMiesiaca()); // biezacy miesiac (prowizja dyrektora)
+    // laczny (placowki + widok rep) oraz biezacy miesiac (podstawa prowizji)
+    const { perPlacowka: obrotPlacowki, perMember: obrotKody } = await obrotStruktury();
+    const { perPlacowka: obrotMiesiac, perMember: obrotKodyMiesiac } = await obrotStruktury(poczatekMiesiaca());
 
     const members = await SalesMember.find().populate('user', 'firstName lastName email').lean();
     const placowki = await Placowka.find().lean();
@@ -529,12 +589,14 @@ exports.getCommissions = async (req, res) => {
         dyrektorzy.push({ id: m._id, name: osoba, email: m.user?.email, isActive: m.isActive });
       } else {
         const pl = placowkiWgRep[String(m._id)] || [];
-        const obrot = pl.reduce((s, x) => s + x.obrot, 0);
-        const obrotMies = obrotMiesiacRep[String(m._id)] || 0;
-        const prowizja = prowizjaPlacowek(obrotMies); // przedstawiciel: 4/6/8% od obrotu wlasnych placowek (mies.)
+        // Obrot przedstawiciela = jego placowki + jego wlasne kody rabatowe.
+        const obrotKodyRep = obrotKody[String(m._id)] || 0;
+        const obrot = pl.reduce((s, x) => s + x.obrot, 0) + obrotKodyRep;
+        const obrotMies = (obrotMiesiacRep[String(m._id)] || 0) + (obrotKodyMiesiac[String(m._id)] || 0);
+        const prowizja = prowizjaPlacowek(obrotMies); // przedstawiciel: 4/6/8% od obrotu wlasnego (mies.)
         (repsWgDir[String(m.parent)] = repsWgDir[String(m.parent)] || []).push({
           id: m._id, name: osoba, email: m.user?.email, isActive: m.isActive,
-          obrot, obrotMiesiac: obrotMies,
+          obrot, obrotMiesiac: obrotMies, obrotKody: obrotKodyRep,
           prowizja, stawka: efektywna(prowizja, obrotMies),
           placowki: pl
         });
@@ -545,8 +607,11 @@ exports.getCommissions = async (req, res) => {
       const reps = repsWgDir[String(d.id)] || [];
       d.przedstawiciele = reps;
       d.aktywniPrzedstawiciele = reps.filter(r => r.isActive).length;
-      d.obrotStruktury = reps.reduce((s, r) => s + r.obrot, 0);               // laczny
-      d.obrotStrukturyMiesiac = reps.reduce((s, r) => s + r.obrotMiesiac, 0); // biezacy miesiac
+      // Do obrotu zespolu wchodza tez kody wystawione przez samego dyrektora.
+      d.obrotKody = obrotKody[String(d.id)] || 0;
+      d.obrotStruktury = reps.reduce((s, r) => s + r.obrot, 0) + d.obrotKody;               // laczny
+      d.obrotStrukturyMiesiac = reps.reduce((s, r) => s + r.obrotMiesiac, 0)
+        + (obrotKodyMiesiac[String(d.id)] || 0);                                            // biezacy miesiac
       d.prowizjaRazem = prowizjaZespolu(d.obrotStrukturyMiesiac);             // dyrektor: 1/1,5/2% od obrotu zespolu
       d.stawkaProwizji = efektywna(d.prowizjaRazem, d.obrotStrukturyMiesiac); // efektywna
     }
@@ -554,8 +619,10 @@ exports.getCommissions = async (req, res) => {
     const wszystkiePlacowki = Object.values(placowkiWgRep).flat();
     const wszyscyRep = Object.values(repsWgDir).flat();
     const podsumowanie = {
-      obrotCalkowity: wszystkiePlacowki.reduce((s, x) => s + x.obrot, 0),
-      prowizjaPrzedstawicieli: wszyscyRep.reduce((s, r) => s + r.prowizja, 0), // 4/6/8% od placowek
+      // Placowki i kody wlasne sa rozlaczne (jeden kod liczy sie raz), wiec sumujemy oba.
+      obrotCalkowity: wszystkiePlacowki.reduce((s, x) => s + x.obrot, 0)
+        + Object.values(obrotKody).reduce((s, x) => s + x, 0),
+      prowizjaPrzedstawicieli: wszyscyRep.reduce((s, r) => s + r.prowizja, 0), // 4/6/8% od obrotu wlasnego
       prowizjaDyrektorow: dyrektorzy.reduce((s, d) => s + d.prowizjaRazem, 0),  // 1/1,5/2% od zespolow
       prowizjaPartnerow: wszystkiePlacowki.reduce((s, x) => s + x.prowizja, 0)  // 5% dla placowek (partner)
     };
@@ -585,10 +652,12 @@ exports.getMySalesSummary = async (req, res) => {
       return res.json({ success: true, data: { level: null, obrotZrealizowany: 0, iloscPlacowek: 0, dochodPrognozowany: 0, obrotMiesiac: 0, stawka: null } });
     }
 
-    const obrotPlacowki = await obrotPerPlacowka();                 // laczny
-    const obrotMiesiacMap = await obrotPerPlacowka(poczatekMiesiaca()); // biezacy miesiac
+    const { perPlacowka: obrotPlacowki, perMember: obrotKody } = await obrotStruktury();   // laczny
+    const { perPlacowka: obrotMiesiacMap, perMember: obrotKodyMiesiac } =
+      await obrotStruktury(poczatekMiesiaca());                                            // biezacy miesiac
 
     let obrotZrealizowany = 0, iloscPlacowek = 0, dochodPrognozowany = 0, obrotMiesiac = 0, stawka = null;
+    let obrotKodyWlasne = 0;
 
     if (member.level === 'representative') {
       const placowki = await Placowka.find({ acquiredBy: member._id }).select('_id').lean();
@@ -597,7 +666,11 @@ exports.getMySalesSummary = async (req, res) => {
         obrotZrealizowany += obrotPlacowki[String(p._id)] || 0;
         obrotMiesiac += obrotMiesiacMap[String(p._id)] || 0;
       }
-      // Przedstawiciel: 4/6/8% od obrotu wlasnych placowek (biezacy miesiac).
+      // Obrot z wlasnych kodow rabatowych handlowca - niezalezny od placowek.
+      obrotKodyWlasne = obrotKody[String(member._id)] || 0;
+      obrotZrealizowany += obrotKodyWlasne;
+      obrotMiesiac += obrotKodyMiesiac[String(member._id)] || 0;
+      // Przedstawiciel: 4/6/8% od obrotu wlasnego (biezacy miesiac).
       dochodPrognozowany = prowizjaPlacowek(obrotMiesiac);
       stawka = efektywna(dochodPrognozowany, obrotMiesiac);
     } else if (member.level === 'director') {
@@ -609,6 +682,13 @@ exports.getMySalesSummary = async (req, res) => {
         obrotZrealizowany += obrotPlacowki[String(p._id)] || 0;
         obrotMiesiac += obrotMiesiacMap[String(p._id)] || 0;
       }
+      // Kody wlasne calego zespolu + kody wystawione przez samego dyrektora.
+      for (const id of [...repIds, member._id]) {
+        const kwota = obrotKody[String(id)] || 0;
+        obrotZrealizowany += kwota;
+        obrotMiesiac += obrotKodyMiesiac[String(id)] || 0;
+        if (String(id) === String(member._id)) obrotKodyWlasne = kwota;
+      }
       // Dyrektor: 1/1,5/2% od obrotu zespolu (biezacy miesiac).
       dochodPrognozowany = prowizjaZespolu(obrotMiesiac);
       stawka = efektywna(dochodPrognozowany, obrotMiesiac);
@@ -616,7 +696,7 @@ exports.getMySalesSummary = async (req, res) => {
 
     res.json({
       success: true,
-      data: { level: member.level, obrotZrealizowany, iloscPlacowek, dochodPrognozowany, obrotMiesiac, stawka }
+      data: { level: member.level, obrotZrealizowany, iloscPlacowek, dochodPrognozowany, obrotMiesiac, stawka, obrotKodyWlasne }
     });
   } catch (error) {
     console.error('Get my sales summary error:', error);

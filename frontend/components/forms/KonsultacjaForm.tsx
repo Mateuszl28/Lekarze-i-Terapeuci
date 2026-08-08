@@ -79,14 +79,20 @@ export function KonsultacjaForm() {
     if (!date) { setSlotsData(null); return; }
     setLoadingSlots(true);
     try {
-      const res = await fetch(`${API_URL}/api/doctor/available-slots?date=${date}`);
+      // Usługa i specjalizacja są istotne dla wyniku: po nich dobierany jest lekarz
+      // oraz usługa w ProAssist, a każda usługa ma własny czas trwania — bez nich
+      // wracały terminy dla przypadkowej usługi.
+      const params = new URLSearchParams({ date });
+      if (type) params.set("serviceType", type);
+      if (specialization) params.set("specialization", specialization);
+      const res = await fetch(`${API_URL}/api/doctor/available-slots?${params.toString()}`);
       const data = await res.json();
       if (data.success) {
         setSlotsData(data.data);
         if (appointmentTime && !data.data.availableSlots.includes(appointmentTime)) setAppointmentTime("");
       } else setSlotsData(null);
     } catch { setSlotsData(null); } finally { setLoadingSlots(false); }
-  }, [appointmentTime]);
+  }, [appointmentTime, type, specialization]);
 
   React.useEffect(() => {
     if (slotsTimer.current) clearTimeout(slotsTimer.current);

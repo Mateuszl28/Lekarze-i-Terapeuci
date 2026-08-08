@@ -111,14 +111,18 @@ exports.getAvailableSlots = async (req, res) => {
       try {
         const proassistClient = require('../services/proassistClient');
         let venueId = doctor.proassistVenueId || 1;
+        // Wolne terminy zalezą od uslugi - kazda ma wlasny czas trwania. Branie
+        // services[0] pokazywalo dostepnosc dla przypadkowej pozycji (czesto
+        // "uslugi wdrozenia"), a wiec sloty niezgodne z zamawianym swiadczeniem.
         let serviceId = 1;
-
         try {
-          const servicesData = await proassistClient.getSpecialistServices(doctor.proassistId);
-          const services = Array.isArray(servicesData) ? servicesData : (servicesData.member || []);
-          if (services.length > 0) {
-            serviceId = parseInt(services[0].id || services[0].serviceId, 10) || 1;
-          }
+          const { resolveServiceId } = require('../services/proassistServices');
+          const wybor = await resolveServiceId(doctor.proassistId, {
+            serviceType: req.query.serviceType,
+            specialization: req.query.specialization
+          });
+          if (wybor.id) serviceId = wybor.id;
+          else console.warn(`Wolne terminy: nie dobrano uslugi u specjalisty ${doctor.proassistId} (${wybor.sposob}) - uzywam ${serviceId}`);
         } catch (e) {
           console.error("Could not fetch services for specialist", e.message);
         }

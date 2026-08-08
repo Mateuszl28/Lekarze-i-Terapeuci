@@ -73,6 +73,10 @@ app.use(cookieParser());
 const paymentController = require('./controllers/paymentController');
 app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), paymentController.handleWebhook);
 
+// To samo dotyczy powiadomien PayU: podpis liczony jest z surowych bajtow tresci,
+// wiec trasa musi byc przed express.json(). PayU wysyla je jako application/json.
+app.post('/api/payments/payu/notify', express.raw({ type: '*/*' }), paymentController.handlePayuNotify);
+
 // Ograniczenie rozmiaru tresci - domyslne 100 kB Express jest tu wystarczajace,
 // ale ustawiamy jawnie, zeby zmiana biblioteki tego nie zmienila po cichu.
 app.use(express.json({ limit: '200kb' }));

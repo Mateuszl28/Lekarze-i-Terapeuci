@@ -74,7 +74,7 @@ export default function AdminProwizje() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
           <div className="rounded-lg bg-[#F4FAF9] border border-[#DAE9E6] p-3">
             <p className="font-medium text-[#064743]">Przedstawiciel — własne placówki</p>
-            <p className="mt-1">do {p1} → <strong>4%</strong>, {p1}–{pp2} → <strong>6%</strong>, powyżej {pp2} → <strong>8%</strong> od obrotu własnych placówek.</p>
+            <p className="mt-1">do {p1} → <strong>4%</strong>, {p1}–{pp2} → <strong>6%</strong>, powyżej {pp2} → <strong>8%</strong> od obrotu własnego (placówki + własne kody).</p>
           </div>
           <div className="rounded-lg bg-[#F4FAF9] border border-[#DAE9E6] p-3">
             <p className="font-medium text-[#064743]">Dyrektor — zespół handlowców</p>
@@ -86,7 +86,7 @@ export default function AdminProwizje() {
 
       <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
         <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-        <span>Obrót liczony z <strong>opłaconych</strong> zamówień (kody rabatowe → placówki), prowizja z obrotu <strong>bieżącego miesiąca</strong>. Do uruchomienia płatności wartości wynoszą 0 zł.</span>
+        <span>Obrót liczony z <strong>opłaconych</strong> zamówień po użytym kodzie rabatowym (kod przypisany do placówki → placówka, pozostałe → handlowiec, który kod wystawił), prowizja z obrotu <strong>bieżącego miesiąca</strong>.</span>
       </div>
 
       {dyrektorzy.length === 0 ? (

@@ -16,6 +16,7 @@ type Dane = {
   dochodPrognozowany: number;
   obrotMiesiac: number;
   stawka: number | null;
+  obrotKodyWlasne?: number;
 };
 
 function Kafel({ ikona, etykieta, wartosc, opis, mocny }: { ikona: React.ReactNode; etykieta: string; wartosc: string; opis?: string; mocny?: boolean }) {
@@ -48,7 +49,12 @@ export default function MojePodsumowanie() {
     <div className="mb-6">
       <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Moje podsumowanie ({rola})</h3>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <Kafel ikona={<TrendingUp className="w-4 h-4" />} etykieta="Obrót zrealizowany" wartosc={zl(dane.obrotZrealizowany)} opis="z opłaconych zamówień" />
+        <Kafel
+          ikona={<TrendingUp className="w-4 h-4" />}
+          etykieta="Obrót zrealizowany"
+          wartosc={zl(dane.obrotZrealizowany)}
+          opis={dane.obrotKodyWlasne ? `z opłaconych zamówień, w tym ${zl(dane.obrotKodyWlasne)} z Twoich kodów` : "z opłaconych zamówień"}
+        />
         <Kafel ikona={<Building2 className="w-4 h-4" />} etykieta="Ilość placówek" wartosc={String(dane.iloscPlacowek)} opis={dane.level === "director" ? "w całej strukturze" : "pozyskanych przez Ciebie"} />
         <Kafel
           ikona={<Wallet className="w-4 h-4" />}
@@ -56,14 +62,14 @@ export default function MojePodsumowanie() {
           wartosc={zl(dane.dochodPrognozowany)}
           opis={dane.level === "director"
             ? `1/1,5/2% od obrotu zespołu ${zl(dane.obrotMiesiac)} (mies.), efekt. ${pct(dane.stawka)}`
-            : `4/6/8% od obrotu własnych placówek ${zl(dane.obrotMiesiac)} (mies.), efekt. ${pct(dane.stawka)}`}
+            : `4/6/8% od obrotu własnego ${zl(dane.obrotMiesiac)} (mies.), efekt. ${pct(dane.stawka)}`}
           mocny
         />
       </div>
       <p className="text-xs text-gray-400 mt-2">
         {dane.level === "director"
           ? "Dyrektor (zespół handlowców): progresywnie 1% do 150k, 1,5% do 600k, 2% powyżej — od miesięcznego obrotu zespołu. "
-          : "Przedstawiciel (własne placówki): progresywnie 4% do 150k, 6% do 500k, 8% powyżej — od obrotu własnych placówek. "}
+          : "Przedstawiciel: progresywnie 4% do 150k, 6% do 500k, 8% powyżej — od obrotu własnego (placówki + Twoje kody rabatowe). "}
         Wartości liczone z opłaconych zamówień — ruszą po uruchomieniu płatności.
       </p>
     </div>

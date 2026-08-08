@@ -41,6 +41,26 @@ const discountCodeSchema = new mongoose.Schema({
     }
   },
 
+  // Handlowiec, do ktorego NALEZY kod.
+  //
+  // Uwaga na roznice wzgledem `assignedToUser` ponizej - to dwie rozne rzeczy,
+  // wczesniej mylone, bo istnialo tylko to drugie pole:
+  //
+  //   salesOwner     - CZYJ jest kod: kto widzi go w swoim panelu i komu liczy sie
+  //                    obrot z zamowien nim oplaconych. NIE ogranicza, kto moze go uzyc.
+  //   assignedToUser - KTO moze go uzyc (rabat imienny). Ogranicza wykorzystanie
+  //                    do jednej osoby.
+  //
+  // Bez tego rozdzielenia administrator nie mial jak wydac handlowcowi kodu do
+  // rozdawania klientom: przypisanie imienne blokowalo kod dla wszystkich poza
+  // handlowcem, a brak przypisania sprawial, ze handlowiec nie widzial kodu u siebie.
+  salesOwner: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+    index: true
+  },
+
   // Rabat przypisany do konkretnej osoby. Puste = kod otwarty dla wszystkich.
   assignedToUser: {
     type: mongoose.Schema.Types.ObjectId,
