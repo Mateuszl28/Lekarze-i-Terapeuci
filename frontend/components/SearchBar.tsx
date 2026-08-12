@@ -117,15 +117,19 @@ export default function SearchBar() {
   
   const handleSearch = () => {
     const trimmedQuery = query.trim();
-    
+
     if (!trimmedQuery) {
       inputRef.current?.focus();
       return;
     }
 
-    setShowSuggestions(false);
-    
-    router.push(`/add-medicine/${encodeURIComponent(trimmedQuery)}`);
+
+    if (results.length > 0) {
+      handleSelectResult(results[0]);
+      return;
+    }
+
+    setShowSuggestions(true);
   };
 
   
@@ -345,28 +349,6 @@ export default function SearchBar() {
                 </li>
               ))}
             </ul>
-
-            {}
-            <div className="p-3 border-t border-slate-100 bg-slate-50">
-              <button
-                type="button"
-                onClick={handleSearch}
-                className="
-                  w-full
-                  py-2 px-4
-                  text-sm font-medium text-blue-600
-                  hover:text-blue-700
-                  hover:bg-blue-100
-                  rounded-lg
-                  transition-colors
-                  flex items-center justify-center gap-2
-                  focus:outline-none focus:ring-2 focus:ring-blue-500
-                "
-              >
-                <span>Zobacz wszystkie wyniki dla "{query}"</span>
-                <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
           </div>
         </div>
       )}

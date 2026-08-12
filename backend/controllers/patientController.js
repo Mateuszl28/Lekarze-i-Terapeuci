@@ -665,7 +665,11 @@ exports.updateSubmissionStatus = async (req, res) => {
 
     const updateData = { status, reviewedAt: new Date(), isRead: true };
     if (adminNotes) updateData.adminNotes = adminNotes;
-    if (req.user) updateData.assignedAdminId = req.user.id;
+    // Tylko lekarz staje sie "przypisanym lekarzem" - inaczej administrator
+    // domykajacy zgloszenie nadpisywal assignedAdminId swoim wlasnym ID, przez
+    // co synchronizacja z ProAssist nie znajdowala pasujacego Doctor i wizyta
+    // nie trafiala do wlasciwego lekarza.
+    if (req.user?.role === 'doctor') updateData.assignedAdminId = req.user.id;
     const findQuery = { _id: id };
     if (req.user?.role === 'doctor') findQuery.$or = [{ assignedAdminId: req.user.id }, { referralToPool: true }];
     const przedStatus = (await PatientSubmission.findOne(findQuery).select('status'))?.status || null;
