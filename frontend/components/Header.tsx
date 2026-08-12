@@ -179,9 +179,12 @@ export default function Header({ transparent = false }: HeaderProps) {
         )}
 
         {isAuthenticated ? (
-          <div className="flex items-center gap-6">
-            <Link href="/profile" className="hidden xl:flex text-sm font-semibold text-slate-700 hover:text-[#064743] transition px-1 py-2 justify-center items-center h-full animate-fadeIn" aria-label="Panel pacjenta">
-              Panel pacjenta
+          <div className="flex items-center gap-6 xl:ml-8">
+            <Link
+              href={user?.role === "doctor" ? "/panel-lekarza" : (user?.role === "administrator" || user?.role === "sales") ? "/admin" : "/profile"}
+              className="hidden xl:flex text-sm font-semibold text-slate-700 hover:text-[#064743] transition px-1 py-2 justify-center items-center h-full animate-fadeIn"
+              aria-label="Panel">
+              {user?.role === "doctor" ? "Panel lekarza" : user?.role === "administrator" ? "Panel administratora" : user?.role === "sales" ? "Panel handlowca" : "Panel pacjenta"}
             </Link>
             <div className="relative" ref={dropdownRef}>
               <button
@@ -224,14 +227,24 @@ export default function Header({ transparent = false }: HeaderProps) {
                   >
                     Moje konsultacje
                   </Link>
-                  {user?.role === "administrator" && (
+                  {user?.role === "doctor" && (
                     <Link
-                      href="/admin"
-                      className="block px-4 py-2 text-sm text-[#064743] hover:bg-gray-50 focus:outline-none focus:bg-gray-50"
+                      href="/panel-lekarza"
+                      className="block px-4 py-2 text-sm text-[#064743] font-medium hover:bg-gray-50 focus:outline-none focus:bg-gray-50"
                       role="menuitem"
                       onClick={() => setShowDropdown(false)}
                     >
                       Panel lekarza
+                    </Link>
+                  )}
+                  {(user?.role === "administrator" || user?.role === "sales") && (
+                    <Link
+                      href="/admin"
+                      className="block px-4 py-2 text-sm text-[#064743] font-medium hover:bg-gray-50 focus:outline-none focus:bg-gray-50"
+                      role="menuitem"
+                      onClick={() => setShowDropdown(false)}
+                    >
+                      {user?.role === "administrator" ? "Panel administratora" : "Panel handlowca"}
                     </Link>
                   )}
                   <hr className="my-1" role="separator" />

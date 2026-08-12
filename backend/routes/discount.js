@@ -2,6 +2,7 @@ const express = require('express');
 const { auth, optionalAuth, isAdministrator, isSalesOrAdmin } = require('../middlewares/authMiddleware');
 const DiscountCode = require('../models/DiscountCode');
 const { logActivity, policzZmiany } = require('../services/auditService');
+const { wymagaAkceptacji } = require('../services/discountService');
 
 const router = express.Router();
 
@@ -10,11 +11,21 @@ const router = express.Router();
 // narastajace, ktore zasmiecalyby log przy kazdym uzyciu kodu.
 const POLA_KODU = ['code', 'type', 'value', 'usageType', 'maxUses', 'validFrom',
   'validUntil', 'maxDiscountAmount', 'minOrderAmount', 'isActive',
-  'assignedToUser', 'assignedToEmail', 'placowka'];
+  'assignedToUser', 'assignedToEmail', 'placowka', 'salesOwner'];
 
 router.get('/', auth, isSalesOrAdmin, async (req, res) => {
   try {
-    const discounts = await DiscountCode.find().sort({ createdAt: -1 });
+    // Handlowiec widzi kody, ktore sam utworzyl ORAZ te, ktore administrator
+    // wystawil i przypisal mu jako wlascicielowi (salesOwner). Wczesniej byl tu
+    // sam `createdBy`, wiec kod wydany handlowcowi przez administratora nie
+    // pojawial sie u niego w panelu.
+    const filtr = req.user.role === 'administrator'
+      ? {}
+      : { $or: [{ createdBy: req.user.id }, { salesOwner: req.user.id }] };
+    // Kody influencerow maja wlasna zakladke - tu ich nie pokazujemy.
+    // `null` w Mongo obejmuje tez dokumenty bez tego pola (starsze kody).
+    filtr.influencerName = null;
+    const discounts = await DiscountCode.find(filtr).sort({ createdAt: -1 });
     res.json({ success: true, data: discounts });
   } catch (error) {
     console.error('Error fetching discounts:', error);
@@ -31,11 +42,11 @@ router.get('/', auth, isSalesOrAdmin, async (req, res) => {
  * Rabaty kwotowe przyjmujemy z panelu w zlotowkach (tak mysli handlowiec),
  * a przechowujemy w groszach, zeby uniknac arytmetyki zmiennoprzecinkowej.
  */
-async function buildDiscountPayload(body, adminId) {
+async function buildDiscountPayload(body, adminId, opcje = {}) {
   const {
     code, type, value, maxUses, isActive,
     usageType, assignedToEmail, validFrom, validUntil,
-    maxDiscountAmount, minOrderAmount
+    maxDiscountAmount, minOrderAmount, salesOwner
   } = body;
 
   const payload = {
@@ -62,6 +73,28 @@ async function buildDiscountPayload(body, adminId) {
     payload.assignedToUser = null;
   }
 
+  // Wlasciciel kodu (handlowiec). Ustawia go WYLACZNIE administrator - handlowiec
+  // nie moze przepisac kodu komus innemu ani sobie. Kod zalozony przez handlowca
+  // dostaje go automatycznie, zeby wlasnosc byla zapisana wprost, a nie wnioskowana
+  // z `createdBy`.
+  if (opcje.isAdmin) {
+    if (salesOwner === '' || salesOwner === null) {
+      payload.salesOwner = null;
+    } else if (salesOwner !== undefined) {
+      const User = require('../models/User');
+      const handlowiec = await User.findById(salesOwner).select('_id role');
+      if (!handlowiec) {
+        const e = new Error('Wskazany handlowiec nie istnieje.'); e.status = 400; throw e;
+      }
+      if (handlowiec.role !== 'sales') {
+        const e = new Error('Właścicielem kodu może być wyłącznie konto handlowca.'); e.status = 400; throw e;
+      }
+      payload.salesOwner = handlowiec._id;
+    }
+  } else if (opcje.nowy) {
+    payload.salesOwner = opcje.actorId || null;
+  }
+
   if (validFrom) payload.validFrom = new Date(validFrom);
   if (validUntil) payload.validUntil = new Date(validUntil);
   else if (validUntil === '') payload.validUntil = null;
@@ -80,7 +113,14 @@ router.post('/', auth, isSalesOrAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Kod, typ i wartość są wymagane.' });
     }
 
-    const payload = await buildDiscountPayload(req.body, req.user?.id);
+    const isAdmin = req.user.role === 'administrator';
+    const payload = await buildDiscountPayload(req.body, req.user?.id, {
+      isAdmin, actorId: req.user?.id, nowy: true
+    });
+    // Kod handlowca czeka na zatwierdzenie admina TYLKO gdy obieg akceptacji jest
+    // wlaczony (DISCOUNT_REQUIRE_APPROVAL=true). Domyslnie kod dziala od razu -
+    // patrz komentarz w services/discountService.js.
+    payload.approved = isAdmin || !wymagaAkceptacji();
     const discount = new DiscountCode(payload);
     await discount.save();
 
@@ -96,6 +136,9 @@ router.post('/', auth, isSalesOrAdmin, async (req, res) => {
   } catch (error) {
     // Duplikat kodu wychodzi jako blad unikalnosci indeksu - wczesniej wpadal
     // do ogolnego catch i wracal jako 500 zamiast czytelnego komunikatu.
+    // Blad walidacji wlasciciela kodu niesie wlasny status - inaczej wpadlby
+    // do ogolnego catch i wrocil jako 500 zamiast czytelnego komunikatu.
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: 'Kod o tej nazwie już istnieje.' });
     }
@@ -120,11 +163,17 @@ router.post('/bulk', auth, isSalesOrAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Typ i wartość rabatu są wymagane.' });
     }
 
-    const base = await buildDiscountPayload(req.body, req.user?.id);
+    const isAdmin = req.user.role === 'administrator';
+    const base = await buildDiscountPayload(req.body, req.user?.id, {
+      isAdmin, actorId: req.user?.id, nowy: true
+    });
     // Kody masowe sa z zalozenia anonimowe - przypisanie imienne nie ma tu sensu.
+    // Wlasciciela (salesOwner) natomiast ZACHOWUJEMY: cala pula ma nalezec do
+    // wskazanego handlowca, a to nie ogranicza, kto moze kodow uzyc.
     delete base.code;
     base.assignedToEmail = null;
     base.assignedToUser = null;
+    base.approved = isAdmin || !wymagaAkceptacji(); // pula czeka tylko przy wlaczonym obiegu
 
     const safePrefix = (prefix || 'KOD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'KOD';
 
@@ -170,6 +219,7 @@ router.post('/bulk', auth, isSalesOrAdmin, async (req, res) => {
 
     res.status(201).json({ success: true, data: inserted, message });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     if (error.name === 'ValidationError') {
       const first = Object.values(error.errors)[0];
       return res.status(400).json({ success: false, message: first?.message || 'Nieprawidłowe dane rabatu.' });
@@ -184,6 +234,11 @@ router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
     const existing = await DiscountCode.findById(req.params.id);
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Nie znaleziono kodu rabatowego.' });
+    }
+
+    // Handlowiec zarzadza tylko wlasna pula - moze edytowac kody, ktore sam utworzyl.
+    if (req.user.role !== 'administrator' && String(existing.createdBy) !== String(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Możesz edytować tylko własne kody.' });
     }
 
     // Szybkie przelaczenie aktywnosci bez przesylania calego formularza.
@@ -202,13 +257,34 @@ router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
       return res.json({ success: true, data: existing });
     }
 
+    // Szybkie zatwierdzenie/cofniecie zatwierdzenia kodu - tylko administrator.
+    if (Object.keys(req.body).length === 1 && req.body.approved !== undefined) {
+      if (req.user.role !== 'administrator') {
+        return res.status(403).json({ success: false, message: 'Zatwierdzać kody może tylko administrator.' });
+      }
+      const bylo = existing.approved;
+      existing.approved = req.body.approved;
+      await existing.save();
+      if (bylo !== existing.approved) {
+        logActivity({
+          req, action: 'update', entityType: 'DiscountCode',
+          entityId: existing._id, entityLabel: existing.code,
+          changes: [{ field: 'approved', from: String(bylo), to: String(existing.approved) }]
+        });
+      }
+      return res.json({ success: true, data: existing });
+    }
+
     const przed = existing.toObject();
 
     // Typ rabatu wplywa na interpretacje `value` (procent vs grosze), wiec
     // przy przeliczaniu bierzemy typ docelowy, a nie ten zapisany wczesniej.
+    // `nowy` celowo nie jest ustawiane: przy edycji nie nadpisujemy wlasciciela
+    // domyslna wartoscia. Zmienic go moze wylacznie administrator, jawnie.
     const payload = await buildDiscountPayload(
       { ...req.body, type: req.body.type || existing.type },
-      existing.createdBy
+      existing.createdBy,
+      { isAdmin: req.user.role === 'administrator', actorId: req.user?.id }
     );
 
     // Licznika uzyc i historii wykorzystan nie nadpisujemy - to dane historyczne.
@@ -227,6 +303,9 @@ router.put('/:id', auth, isSalesOrAdmin, async (req, res) => {
 
     res.json({ success: true, data: existing });
   } catch (error) {
+    // Blad walidacji wlasciciela kodu niesie wlasny status - inaczej wpadlby
+    // do ogolnego catch i wrocil jako 500 zamiast czytelnego komunikatu.
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: 'Kod o tej nazwie już istnieje.' });
     }

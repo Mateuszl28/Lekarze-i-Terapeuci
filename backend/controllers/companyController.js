@@ -18,7 +18,7 @@ const KOL_ZGLOSZENIA = PatientSubmission.collection.name;
 // inaczej klient moglby podeslac np. commissionRate albo usageCount.
 const POLA_EDYTOWALNE = [
   'name', 'type', 'nip', 'address', 'parent',
-  'contactPerson', 'email', 'phone', 'acquiredBy', 'isActive'
+  'contactPerson', 'email', 'phone', 'acquiredBy', 'isActive', 'approved'
 ];
 
 function wybierzDozwolone(body) {
@@ -49,6 +49,13 @@ exports.listCompanies = async (req, res) => {
     if (type) dopasowanie.type = type;
     if (acquiredBy && mongoose.isValidObjectId(acquiredBy)) {
       dopasowanie.acquiredBy = new mongoose.Types.ObjectId(acquiredBy);
+    }
+    // Handlowiec widzi tylko placowki swojej sieci (pozyskane przez niego lub jego
+    // przedstawicieli). Administrator - wszystkie.
+    if (req.user.role === 'sales') {
+      const { salesScope } = require('../services/salesScope');
+      const { memberIds } = await salesScope(req.user.id);
+      dopasowanie.acquiredBy = { $in: memberIds };
     }
     if (search) {
       // Escapujemy metaznaki - nazwa firmy bywa wpisywana z nawiasami i kropkami,
@@ -131,7 +138,7 @@ exports.listCompanies = async (req, res) => {
         $project: {
           name: 1, type: 1, nip: 1, address: 1,
           contactPerson: 1, email: 1, phone: 1,
-          acquiredBy: 1, isActive: 1, createdAt: 1,
+          acquiredBy: 1, isActive: 1, approved: 1, createdAt: 1,
           liczbaOddzialow: { $size: '$oddzialy' },
           liczbaLekarzy: { $ifNull: [{ $first: '$lekarze.n' }, 0] },
           liczbaKodow: { $size: '$kody' },
@@ -177,6 +184,16 @@ exports.getCompany = async (req, res) => {
       .populate('notes.author', 'firstName lastName email');
 
     if (!firma) return res.status(404).json({ message: 'Firma nie została znaleziona.' });
+
+    // Handlowiec moze zobaczyc tylko firme ze swojej sieci.
+    if (req.user.role === 'sales') {
+      const { salesScope } = require('../services/salesScope');
+      const { memberIds } = await salesScope(req.user.id);
+      const acqId = firma.acquiredBy?._id || firma.acquiredBy;
+      if (!acqId || !memberIds.some(m => String(m) === String(acqId))) {
+        return res.status(403).json({ message: 'Brak dostępu do tej firmy.' });
+      }
+    }
 
     const oddzialy = await Placowka.find({ parent: firma._id }).select('name type address isActive');
     const wszystkieId = [firma._id, ...oddzialy.map(o => o._id)];
@@ -242,6 +259,9 @@ exports.getCompany = async (req, res) => {
 exports.createCompany = async (req, res) => {
   try {
     const dane = wybierzDozwolone(req.body);
+    // Zatwierdzenie ustala rola, nie klient - inaczej handlowiec podeslalby
+    // approved:true i ominal akceptacje. Admin tworzy od razu zatwierdzone.
+    dane.approved = req.user.role === 'administrator';
     const firma = await Placowka.create(dane);
 
     logActivity({

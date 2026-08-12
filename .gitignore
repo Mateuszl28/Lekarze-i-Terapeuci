@@ -3,6 +3,11 @@
 .env.*
 !.env.example
 
+# Klucze dostepowe
+klucz-ssh.txt
+*.pem
+id_rsa*
+
 # Zaleznosci i wyniki budowania
 node_modules/
 .next/

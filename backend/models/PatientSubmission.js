@@ -108,6 +108,14 @@ const patientSubmissionSchema = new mongoose.Schema({
     default: null
   },
 
+  // Znacznik pilnej eskalacji do administratora: ustawiany, gdy przypisany lekarz
+  // nie zareagowal na zgloszenie w wyznaczonym czasie. Zapobiega ponownemu
+  // wysylaniu tego samego alertu przy kazdym przebiegu monitora.
+  adminEscalatedAt: {
+    type: Date,
+    default: null
+  },
+
   adminNotes: {
     type: String,
     default: null
@@ -147,8 +155,16 @@ const patientSubmissionSchema = new mongoose.Schema({
   },
   paymentProvider: {
     type: String,
-    enum: ['stripe', 'p24', null],
+    enum: ['stripe', 'payu', 'p24', null],
     default: null
+  },
+  // Identyfikator zamowienia po stronie PayU. Odpowiednik paymentIntentId ze
+  // Stripe - potrzebny do rekoncyliacji i do zlecenia zwrotu. Powiadomienia PayU
+  // wyszukujemy po extOrderId (naszym _id), wiec to pole jest zapisem zwrotnym.
+  payuOrderId: {
+    type: String,
+    default: null,
+    index: true
   },
   // Kwoty trzymamy w groszach, zawsze wyliczone po stronie serwera.
   baseAmount: {
@@ -217,6 +233,28 @@ const patientSubmissionSchema = new mongoose.Schema({
   proassistVisitId: {
     type: String,
     default: null
+  },
+
+  // Stan wysylki zgloszenia do ProAssist. Wczesniej nieudana wysylka konczyla sie
+  // wpisem w logu i niczym wiecej - wizyta nie powstawala w ProAssist, nikt sie o
+  // tym nie dowiadywal, a system nie ponawial proby. To pole jest zrodlem prawdy
+  // dla ponowien (services/proassistRetryService.js) i dla panelu.
+  //
+  //   not_required - zgloszenie jeszcze nieoplacone, nie ma czego wysylac
+  //   pending      - czeka na wysylke lub kolejna probe
+  //   synced       - wizyta istnieje w ProAssist (proassistVisitId ustawione)
+  //   failed       - wyczerpano proby, wymaga reakcji obslugi
+  proassistSync: {
+    status: {
+      type: String,
+      enum: ['not_required', 'pending', 'synced', 'failed'],
+      default: 'not_required'
+    },
+    attempts: { type: Number, default: 0 },
+    lastAttemptAt: { type: Date, default: null },
+    nextAttemptAt: { type: Date, default: null },
+    lastError: { type: String, default: null },
+    syncedAt: { type: Date, default: null }
   }
 }, {
   timestamps: true
@@ -244,6 +282,8 @@ patientSubmissionSchema.index({ appointmentDate: 1 });
 patientSubmissionSchema.index({ appointmentDate: 1, appointmentTime: 1 });
 patientSubmissionSchema.index({ referralToPool: 1, status: 1 });
 patientSubmissionSchema.index({ specialization: 1 });
+// Kolejka ponowien wysylki do ProAssist - wybor zgloszen czekajacych na probe.
+patientSubmissionSchema.index({ 'proassistSync.status': 1, 'proassistSync.nextAttemptAt': 1 });
 
 const PatientSubmission = mongoose.model('PatientSubmission', patientSubmissionSchema);
 

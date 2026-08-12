@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { paymentStatusMeta, UNPAID_STATUSES } from '@/app/utils/paymentStatus';
+import { serviceTheme } from '@/app/utils/serviceTheme';
 import { 
   CheckCircle2, 
   AlertCircle, 
@@ -241,27 +242,26 @@ export default function OrdersPage() {
             <div className="divide-y divide-slate-100">
               {paginatedSubmissions.map((submission: any) => {
                 const isPrescription = submission.submissionType === 'prescription';
-                const typeLabel = isPrescription ? 'E-recepta' : 'Zwolnienie (e-ZLA)';
-                
-                let iconClass = 'bg-purple-50 text-purple-600';
+                // Kolor zamowienia dobieramy po uslugze - "Tabletka dzien po" na rozowo itd.
+                const theme = serviceTheme(submission.serviceType, submission.submissionType);
+                const typeLabel = submission.serviceType
+                  || (isPrescription ? 'E-recepta'
+                      : submission.submissionType === 'medical_leave' ? 'Zwolnienie (e-ZLA)'
+                      : 'Konsultacja');
+
                 let TypeIcon = FileText;
-                if (submission.submissionType === 'prescription') {
-                  iconClass = 'bg-purple-50 text-purple-600';
-                  TypeIcon = FileText;
-                } else if (submission.submissionType === 'medical_leave') {
-                  iconClass = 'bg-rose-50 text-rose-600';
-                  TypeIcon = ClipboardList;
-                } else {
-                  iconClass = 'bg-emerald-50 text-emerald-600';
-                  TypeIcon = CheckCircle2;
-                }
+                if (submission.submissionType === 'medical_leave') TypeIcon = ClipboardList;
+                else if (submission.submissionType === 'consultation' || submission.submissionType === 'treatment_continuation') TypeIcon = CheckCircle2;
 
                 let badgeClass = 'bg-yellow-50 text-yellow-700 border border-yellow-100';
                 if (submission.status === 'completed') badgeClass = 'bg-green-50 text-green-700 border border-green-100';
                 else if (submission.status === 'reviewed') badgeClass = 'bg-blue-50 text-blue-700 border border-blue-100';
                 else if (submission.status === 'cancelled') badgeClass = 'bg-red-50 text-red-700 border border-red-100';
+                else if (submission.paymentStatus === 'paid') badgeClass = 'bg-green-50 text-green-700 border border-green-100';
+                else if (submission.paymentStatus === 'failed') badgeClass = 'bg-red-50 text-red-700 border border-red-100';
+                else if (submission.paymentStatus === 'pending') badgeClass = 'bg-amber-50 text-amber-700 border border-amber-100';
+                else if (submission.paymentStatus === 'created') badgeClass = 'bg-slate-50 text-slate-600 border border-slate-200';
                 else if (UNPAID_STATUSES.includes(submission.paymentStatus)) badgeClass = 'bg-orange-50 text-orange-700 border border-orange-100';
-                else if (submission.paymentStatus === 'paid') badgeClass = 'bg-teal-50 text-teal-700 border border-teal-100';
 
                 return (
                   <div key={submission.id} className="p-5 flex flex-col hover:bg-slate-50/40 transition-colors">
@@ -269,7 +269,8 @@ export default function OrdersPage() {
                       
                       {}
                       <div className="flex items-center gap-4 flex-1">
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${iconClass}`}>
+                        <span className="w-1.5 h-10 rounded-full flex-shrink-0" style={{ backgroundColor: theme.color }} aria-hidden />
+                        <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: theme.bg, color: theme.color }}>
                           <TypeIcon className="w-5 h-5" />
                         </div>
                         

@@ -42,6 +42,17 @@ exports.getMetrics = async (req, res) => {
     const od = new Date(Date.now() - dni * 24 * 60 * 60 * 1000);
     const progPorzucenia = new Date(Date.now() - PROG_PORZUCENIA_MIN * 60 * 1000);
 
+    // Handlowiec widzi TYLKO swoja siec: konsultacje/platnosci/porzucone/kody z
+    // jego placowek. Metryki calej firmy (lekarze, nowi pacjenci, sredni czas
+    // odpowiedzi) sa dla niego zerowane - ma tylko swoja siec.
+    const isSales = req.user.role === 'sales';
+    let salesCodes = [];
+    if (isSales) {
+      const { salesScope } = require('../services/salesScope');
+      salesCodes = (await salesScope(req.user.id)).codes;
+    }
+    const subMatch = isSales ? { discountCode: { $in: salesCodes } } : {};
+
     const [
       online,
       lekarzeAktywni,
@@ -53,9 +64,9 @@ exports.getMetrics = async (req, res) => {
       szereg,
       nowiZarejestrowani
     ] = await Promise.all([
-      Promise.resolve(lekarzeOnline(req)),
+      Promise.resolve(isSales ? new Set() : lekarzeOnline(req)),
 
-      Doctor.countDocuments({ isActive: true }),
+      isSales ? Promise.resolve(0) : Doctor.countDocuments({ isActive: true }),
 
       // Czeka / trwa / zakonczone.
       //
@@ -69,7 +80,7 @@ exports.getMetrics = async (req, res) => {
       // kolejki lekarza, wiec bez tego warunku porzucone koszyki podbijalyby
       // liczbe "konsultacji czekajacych" - to osobny wskaznik, nizej.
       PatientSubmission.aggregate([
-        { $match: { status: { $ne: 'cancelled' }, paymentStatus: 'paid' } },
+        { $match: { status: { $ne: 'cancelled' }, paymentStatus: 'paid', ...subMatch } },
         {
           $group: {
             _id: null,
@@ -99,9 +110,8 @@ exports.getMetrics = async (req, res) => {
       ]),
 
       // Sredni czas odpowiedzi: od przypisania lekarzowi do rozstrzygniecia.
-      // Liczymy wylacznie sprawy, ktore maja OBA znaczniki - inaczej srednia
-      // zanizalyby sprawy jeszcze nierozstrzygniete.
-      PatientSubmission.aggregate([
+      // Handlowiec ma tylko swoja siec - zerujemy (Promise.resolve([])).
+      isSales ? Promise.resolve([]) : PatientSubmission.aggregate([
         {
           $match: {
             assignedAt: { $ne: null },
@@ -120,7 +130,7 @@ exports.getMetrics = async (req, res) => {
 
       // Rozklad statusow platnosci w okresie.
       PatientSubmission.aggregate([
-        { $match: { submittedAt: { $gte: od }, isTestTransaction: { $ne: true } } },
+        { $match: { submittedAt: { $gte: od }, isTestTransaction: { $ne: true }, ...subMatch } },
         { $group: { _id: '$paymentStatus', ile: { $sum: 1 }, kwota: { $sum: '$finalAmount' } } }
       ]),
 
@@ -129,11 +139,13 @@ exports.getMetrics = async (req, res) => {
       PatientSubmission.countDocuments({
         paymentStatus: { $in: ['created', 'pending'] },
         submittedAt: { $lt: progPorzucenia, $gte: od },
-        isTestTransaction: { $ne: true }
+        isTestTransaction: { $ne: true },
+        ...subMatch
       }),
 
-      // Skutecznosc kodow rabatowych.
+      // Skutecznosc kodow rabatowych (dla handlowca tylko jego kody).
       DiscountCode.aggregate([
+        ...(isSales ? [{ $match: { code: { $in: salesCodes } } }] : []),
         {
           $group: {
             _id: null,
@@ -148,7 +160,7 @@ exports.getMetrics = async (req, res) => {
       // Szereg dzienny do wykresow: przychod i liczba konsultacji.
       // Doby liczone w strefie placowki, spojnie z reszta panelu.
       PatientSubmission.aggregate([
-        { $match: { submittedAt: { $gte: od }, isTestTransaction: { $ne: true } } },
+        { $match: { submittedAt: { $gte: od }, isTestTransaction: { $ne: true }, ...subMatch } },
         {
           $group: {
             _id: { $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: CLINIC_TIMEZONE } },
@@ -167,7 +179,7 @@ exports.getMetrics = async (req, res) => {
       // po adresie w agregacji - liczba jest zanizona wzgledem faktycznej liczby
       // nowych pacjentow. Rzetelne liczenie wymaga osobnego, jawnego znacznika
       // "pierwsze zamowienie" ustawianego przy skladaniu.
-      User.aggregate([
+      isSales ? Promise.resolve([]) : User.aggregate([
         { $match: { role: 'user', createdAt: { $gte: od } } },
         {
           $group: {
@@ -192,7 +204,7 @@ exports.getMetrics = async (req, res) => {
       {
         $match: {
           paymentStatus: 'paid',
-          discountCode: { $ne: null },
+          discountCode: isSales ? { $in: salesCodes } : { $ne: null },
           submittedAt: { $gte: od },
           isTestTransaction: { $ne: true }
         }
@@ -231,7 +243,7 @@ exports.getMetrics = async (req, res) => {
         czekaja: s.czekaja,
         trwaja: s.trwaja,
         zakonczone: s.zakonczone,
-        sredniCzasOdpowiedziMin: czas ? Math.round(czas.sredniaMs / 60000) : null,
+        sredniCzasOdpowiedziMin: isSales ? 0 : (czas ? Math.round(czas.sredniaMs / 60000) : null),
         probkaCzasu: czas?.medianaProbka || 0
       },
       platnosci: {

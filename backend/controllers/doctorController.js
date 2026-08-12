@@ -2,6 +2,19 @@
 const PatientSubmission = require('../models/PatientSubmission');
 const DoctorApplication = require('../models/DoctorApplication');
 
+// Najczestsza przyczyna braku wizyty w ProAssist to zgloszenie oplacone, zanim
+// trafilo do konkretnego lekarza - w chwili platnosci nie bylo komu przypisac
+// wizyty. Przypisanie lekarza jest wiec momentem, w ktorym warto sprobowac od razu,
+// zamiast czekac na kolejny przebieg kolejki ponowien. Celowo bez await:
+// odpowiedz dla lekarza nie ma czekac na ProAssist, a nieudana proba i tak
+// zostaje w kolejce.
+function kolejkujWysylkeDoProassist(submission) {
+  if (submission.paymentStatus !== 'paid' || submission.proassistVisitId) return;
+  const proassistSyncService = require('../services/proassistSyncService');
+  proassistSyncService.ensureVisit(submission)
+    .catch(err => console.error('ProAssist ensureVisit (przypisanie lekarza):', err.message));
+}
+
 exports.assignBestDoctor = async ({ specialization, appointmentDate, appointmentTime }) => {
   const targetDate = appointmentDate ? new Date(appointmentDate) : new Date();
   const targetTime = appointmentTime || '12:00';
@@ -98,14 +111,18 @@ exports.getAvailableSlots = async (req, res) => {
       try {
         const proassistClient = require('../services/proassistClient');
         let venueId = doctor.proassistVenueId || 1;
+        // Wolne terminy zalezą od uslugi - kazda ma wlasny czas trwania. Branie
+        // services[0] pokazywalo dostepnosc dla przypadkowej pozycji (czesto
+        // "uslugi wdrozenia"), a wiec sloty niezgodne z zamawianym swiadczeniem.
         let serviceId = 1;
-
         try {
-          const servicesData = await proassistClient.getSpecialistServices(doctor.proassistId);
-          const services = Array.isArray(servicesData) ? servicesData : (servicesData.member || []);
-          if (services.length > 0) {
-            serviceId = parseInt(services[0].id || services[0].serviceId, 10) || 1;
-          }
+          const { resolveServiceId } = require('../services/proassistServices');
+          const wybor = await resolveServiceId(doctor.proassistId, {
+            serviceType: req.query.serviceType,
+            specialization: req.query.specialization
+          });
+          if (wybor.id) serviceId = wybor.id;
+          else console.warn(`Wolne terminy: nie dobrano uslugi u specjalisty ${doctor.proassistId} (${wybor.sposob}) - uzywam ${serviceId}`);
         } catch (e) {
           console.error("Could not fetch services for specialist", e.message);
         }
@@ -259,6 +276,85 @@ exports.getMyStats = async (req, res) => {
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
+// Wlasny profil zalogowanego lekarza (do panelu lekarza /panel-lekarza).
+exports.getMyProfile = async (req, res) => {
+  try {
+    const doctor = await Doctor.findOne({ userId: req.user.id })
+      .populate('userId', 'firstName lastName email phone')
+      .lean();
+    if (!doctor) return res.status(404).json({ success: false, message: 'Nie znaleziono profilu lekarza.' });
+    // Nie zwracamy zaszyfrowanego numeru VoIP do przegladarki - tylko informacje,
+    // czy jest ustawiony.
+    const { voipPhoneEncrypted, ...safe } = doctor;
+    res.json({ success: true, data: { ...safe, hasVoipPhone: !!voipPhoneEncrypted } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Edycja wlasnego profilu przez lekarza: status Online/Offline oraz bio.
+// Specjalizacje i grafik pochodza z ProAssist/administratora - tu nieedytowalne.
+exports.updateMyProfile = async (req, res) => {
+  try {
+    const doctor = await Doctor.findOne({ userId: req.user.id });
+    if (!doctor) return res.status(404).json({ success: false, message: 'Nie znaleziono profilu lekarza.' });
+
+    if (typeof req.body.isOnline === 'boolean') doctor.isOnline = req.body.isOnline;
+    if (typeof req.body.bio === 'string') doctor.bio = req.body.bio.slice(0, 2000);
+    await doctor.save();
+
+    res.json({ success: true, data: { isOnline: doctor.isOnline, bio: doctor.bio } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Rozliczenia lekarza: udzial % od wartosci OPLACONYCH konsultacji przypisanych
+// do lekarza, z podzialem na miesiace. Udzial konfigurowalny (DOCTOR_REVENUE_SHARE,
+// domyslnie 60%). Dopoki platnosci sa wylaczone (brak Stripe), kwoty beda zerowe -
+// mechanizm rusza po pierwszej oplaconej konsultacji.
+exports.getMySettlements = async (req, res) => {
+  try {
+    const share = parseFloat(process.env.DOCTOR_REVENUE_SHARE) || 0.6;
+    const subs = await PatientSubmission.find({ assignedAdminId: req.user.id, paymentStatus: 'paid' })
+      .select('finalAmount paidAt submittedAt submissionType orderNumber status')
+      .sort({ paidAt: -1 }).limit(500).lean();
+
+    const now = new Date();
+    const kluczMies = (d) => `${d.getFullYear()}-${d.getMonth()}`;
+    const thisKey = kluczMies(now);
+    const lastKey = kluczMies(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+
+    const acc = { total: { g: 0, e: 0, c: 0 }, tm: { g: 0, e: 0, c: 0 }, lm: { g: 0, e: 0, c: 0 } };
+    const list = subs.map((s) => {
+      const gross = s.finalAmount || 0;
+      const earn = Math.round(gross * share);
+      const d = new Date(s.paidAt || s.submittedAt);
+      const key = kluczMies(d);
+      acc.total.g += gross; acc.total.e += earn; acc.total.c++;
+      if (key === thisKey) { acc.tm.g += gross; acc.tm.e += earn; acc.tm.c++; }
+      if (key === lastKey) { acc.lm.g += gross; acc.lm.e += earn; acc.lm.c++; }
+      return { id: s._id, orderNumber: s.orderNumber, date: d, type: s.submissionType, grossGrosze: gross, earningGrosze: earn };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        sharePercent: Math.round(share * 100),
+        summary: {
+          thisMonth: { grossGrosze: acc.tm.g, earningGrosze: acc.tm.e, count: acc.tm.c },
+          lastMonth: { grossGrosze: acc.lm.g, earningGrosze: acc.lm.e, count: acc.lm.c },
+          total: { grossGrosze: acc.total.g, earningGrosze: acc.total.e, count: acc.total.c },
+        },
+        list: list.slice(0, 100),
+      },
+    });
+  } catch (err) {
+    console.error('getMySettlements error:', err);
+    res.status(500).json({ success: false, message: 'Błąd pobierania rozliczeń.' });
+  }
+};
+
 exports.getMySubmissions = async (req, res) => {
   try {
     const { status } = req.query;
@@ -298,6 +394,7 @@ exports.claimPoolSubmission = async (req, res) => {
     if (sub.status !== 'pending') return res.status(400).json({ success: false, message: 'Only pending' });
     sub.assignedAdminId = req.user.id; sub.assignedAt = new Date(); sub.referralToPool = false; sub.pooledAt = null;
     await sub.save();
+    kolejkujWysylkeDoProassist(sub);
     res.json({ success: true, message: 'Claimed', data: { id: sub._id } });
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };
@@ -326,6 +423,7 @@ exports.reassignSubmission = async (req, res) => {
     if (sub.status === 'completed' || sub.status === 'cancelled') return res.status(400).json({ success: false, message: 'Cannot reassign' });
     sub.assignedAdminId = newDoctorUserId; sub.assignedAt = new Date(); sub.referralToPool = false; sub.pooledAt = null;
     await sub.save();
+    kolejkujWysylkeDoProassist(sub);
     res.json({ success: true, message: 'Reassigned' });
   } catch (err) { res.status(500).json({ success: false, message: 'Server error' }); }
 };

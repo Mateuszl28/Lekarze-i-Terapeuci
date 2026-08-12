@@ -4,7 +4,10 @@ const User = require('../models/User');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
+// Access token: 30 dni. Wczesniej 1h, ale front nie odswiezal tokena (na 401 od
+// razu wylogowywal) - uzytkownicy byli wyrzucani z panelu co godzine. Dluzsza
+// waznosc + trwale ciasteczko utrzymuja sesje. Nadpisywalne przez JWT_EXPIRES_IN.
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30d';
 const JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '30d';
 
 // Flaga `secure` domyslnie wlaczona na produkcji, ale mozna ja nadpisac zmienna
@@ -35,7 +38,7 @@ const generateRefreshToken = (userId) => {
 
 exports.register = async (req, res) => {
   try {
-    const { firstName, lastName, email, password, phone } = req.body;
+    const { firstName, lastName, email, password, phone, referralCode, salesCode } = req.body;
 
     // Walidacja hasla JAWNEGO, przed wyliczeniem skrotu. Deklaracja minlength
     // w modelu dziala na skrocie bcrypt (zawsze 60 znakow), wiec nie sprawdza
@@ -56,12 +59,42 @@ exports.register = async (req, res) => {
 
     const hashedPassword = await User.hashPassword(password);
 
+    // Program polecen: jesli rejestracja przyszla z kodem polecajacym (?ref=KOD),
+    // zapamietujemy, kto polecil nowego uzytkownika. Nieznany/wlasny kod jest ignorowany.
+    let referredBy = null;
+    if (referralCode) {
+      try {
+        const affiliateService = require('../services/affiliateService');
+        referredBy = await affiliateService.resolveReferrer(referralCode, email);
+      } catch (err) {
+        console.error('resolveReferrer error:', err.message);
+      }
+    }
+
+    // Kod handlowca. W odroznieniu od kodu polecajacego powyzej BLOKUJE rejestracje,
+    // gdy jest bledny: osoba wpisala go swiadomie, licząc na rabat, wiec ciche
+    // pominiecie zostawiloby ja bez rabatu i bez informacji dlaczego.
+    let salesReferrer = null, salesDiscountCode = null;
+    if (salesCode && String(salesCode).trim()) {
+      const { resolveSalesCode } = require('../services/salesReferralService');
+      const wynik = await resolveSalesCode(salesCode);
+      if (!wynik.ok) {
+        return res.status(400).json({ success: false, message: `Kod handlowca: ${wynik.message}` });
+      }
+      salesReferrer = wynik.ownerUserId;
+      salesDiscountCode = wynik.discount.code;
+    }
+
     const user = await User.create({
       firstName,
       lastName,
       email,
       password: hashedPassword,
-      phone
+      phone,
+      referredBy,
+      salesReferrer,
+      salesDiscountCode,
+      salesReferredAt: salesReferrer ? new Date() : null
     });
 
     const accessToken = generateAccessToken(user._id);
@@ -72,7 +105,7 @@ exports.register = async (req, res) => {
 
     res.cookie('accessToken', accessToken, {
       ...cookieOptions,
-      maxAge: 60 * 60 * 1000 
+      maxAge: 30 * 24 * 60 * 60 * 1000
     });
     res.cookie('refreshToken', refreshToken, {
       ...cookieOptions
@@ -136,7 +169,7 @@ exports.login = async (req, res) => {
 
     res.cookie('accessToken', accessToken, {
       ...cookieOptions,
-      maxAge: 60 * 60 * 1000 
+      maxAge: 30 * 24 * 60 * 60 * 1000
     });
     res.cookie('refreshToken', refreshToken, {
       ...cookieOptions
@@ -201,7 +234,7 @@ exports.refresh = async (req, res) => {
 
     res.cookie('accessToken', accessToken, {
       ...cookieOptions,
-      maxAge: 60 * 60 * 1000 
+      maxAge: 30 * 24 * 60 * 60 * 1000
     });
 
     res.json({
@@ -278,6 +311,250 @@ exports.getMe = async (req, res) => {
   }
 };
 
+// POST /api/auth/change-password - zmiana wlasnego hasla przez zalogowanego uzytkownika.
+exports.changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Podaj obecne i nowe hasło.' });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ success: false, message: 'Nie znaleziono konta.' });
+
+    const ok = await user.comparePassword(currentPassword);
+    if (!ok) return res.status(400).json({ success: false, message: 'Obecne hasło jest nieprawidłowe.' });
+
+    // Ta sama polityka co przy rejestracji (min. dlugosc, brak fragmentow danych osobowych).
+    const { sprawdzHaslo } = require('../utils/passwordPolicy');
+    const ocena = sprawdzHaslo(newPassword, { email: user.email, firstName: user.firstName, lastName: user.lastName });
+    if (!ocena.ok) return res.status(400).json({ success: false, message: ocena.message });
+
+    if (await user.comparePassword(newPassword)) {
+      return res.status(400).json({ success: false, message: 'Nowe hasło musi różnić się od obecnego.' });
+    }
+
+    user.password = await User.hashPassword(newPassword);
+    await user.save();
+    res.json({ success: true, message: 'Hasło zostało zmienione.' });
+  } catch (err) {
+    console.error('changePassword error:', err);
+    res.status(500).json({ success: false, message: 'Nie udało się zmienić hasła.' });
+  }
+};
+
+// POST /api/auth/register-placowka - rejestracja placowki (partnera). Tworzy konto
+// do logowania (osoba kontaktowa) + placowke oczekujaca na zatwierdzenie/przypisanie
+// handlowca przez administratora. Auto-login jak przy zwyklej rejestracji.
+exports.registerPlacowka = async (req, res) => {
+  try {
+    const { placowkaName, type, nip, address, firstName, lastName, email, phone, password, salesCode } = req.body;
+
+    if (!placowkaName || !String(placowkaName).trim()) {
+      return res.status(400).json({ success: false, message: 'Podaj nazwę placówki.' });
+    }
+    const TYPY = ['apteka', 'stacja', 'sklep', 'firma', 'przychodnia'];
+    if (!TYPY.includes(type)) {
+      return res.status(400).json({ success: false, message: 'Wybierz typ placówki.' });
+    }
+    if (!firstName || !lastName || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Uzupełnij dane osoby kontaktowej, e-mail i hasło.' });
+    }
+
+    const ocena = require('../utils/passwordPolicy').sprawdzHaslo(password, { email, firstName, lastName });
+    if (!ocena.ok) return res.status(400).json({ success: false, message: ocena.message });
+
+    const emailLower = String(email).toLowerCase().trim();
+    const istnieje = await User.findOne({ $or: [{ email: emailLower }, ...(phone ? [{ phone }] : [])] });
+    if (istnieje) {
+      return res.status(400).json({ success: false, message: 'Konto z tym adresem e-mail lub telefonem już istnieje.' });
+    }
+
+    // Kod handlowca przypisuje placowke do jego sieci. Sprawdzamy PRZED zalozeniem
+    // konta - inaczej przy blednym kodzie zostawalby uzytkownik bez placowki.
+    let opiekun = null, opiekunUserId = null, kodOpiekuna = null;
+    if (salesCode && String(salesCode).trim()) {
+      const { resolveSalesCode } = require('../services/salesReferralService');
+      const wynik = await resolveSalesCode(salesCode);
+      if (!wynik.ok) {
+        return res.status(400).json({ success: false, message: `Kod handlowca: ${wynik.message}` });
+      }
+      // Placowke moze obslugiwac wylacznie Przedstawiciel (poziom 2) - egzekwuje to
+      // walidacja modelu Placowka. Bez tej kontroli kod Dyrektora wywracalby
+      // rejestracje bledem walidacji, ktorego rejestrujacy nie umialby zinterpretowac.
+      if (wynik.member.level !== 'representative') {
+        return res.status(400).json({
+          success: false,
+          message: 'Kod handlowca: placówkę może przypisać wyłącznie przedstawiciel. Poproś o kod swojego opiekuna handlowego.'
+        });
+      }
+      opiekun = wynik.member;
+      opiekunUserId = wynik.ownerUserId;
+      kodOpiekuna = wynik.discount.code;
+    }
+
+    const hashed = await User.hashPassword(password);
+    const user = await User.create({
+      firstName, lastName, email: emailLower, phone: phone || '', password: hashed, role: 'user',
+      // Osoba kontaktowa placowki jest takze klientem handlowca - dzieki temu jej
+      // wlasne zamowienia licza sie tak samo jak zamowienia zlozone z kodu placowki.
+      salesReferrer: opiekunUserId,
+      salesDiscountCode: kodOpiekuna,
+      salesReferredAt: opiekunUserId ? new Date() : null
+    });
+
+    const Placowka = require('../models/Placowka');
+    await Placowka.create({
+      name: String(placowkaName).trim(), type,
+      nip: nip || null, address: address || null,
+      contactPerson: `${firstName} ${lastName}`.trim(),
+      email: emailLower, phone: phone || null,
+      approved: false,
+      // Przypisanie do przedstawiciela, ktorego kod podano. Historia przypisan
+      // jest wymagana do rozliczen wstecznych (specyfikacja, pkt 3.6).
+      acquiredBy: opiekun ? opiekun._id : null,
+      assignmentHistory: opiekun ? [{ representative: opiekun._id, from: new Date() }] : []
+    });
+
+    // Auto-login (spojnie z register).
+    const accessToken = generateAccessToken(user._id);
+    const refreshToken = generateRefreshToken(user._id);
+    user.refreshToken = refreshToken;
+    await user.save();
+    res.cookie('accessToken', accessToken, { ...cookieOptions, maxAge: 30 * 24 * 60 * 60 * 1000 });
+    res.cookie('refreshToken', refreshToken, { ...cookieOptions });
+
+    res.status(201).json({
+      success: true,
+      message: 'Placówka zarejestrowana. Oczekuje na zatwierdzenie przez administratora.',
+      data: { user: { id: user._id, firstName, lastName, email: emailLower, role: user.role } }
+    });
+  } catch (err) {
+    if (err.name === 'ValidationError') return res.status(400).json({ success: false, message: 'Nieprawidłowe dane placówki lub konta.' });
+    console.error('registerPlacowka error:', err);
+    res.status(500).json({ success: false, message: 'Rejestracja nie powiodła się. Spróbuj ponownie.' });
+  }
+};
+
+// POST /api/auth/forgot-password - wysyla link do zmiany hasla (odzyskiwanie).
+// Zawsze zwraca sukces, zeby nie zdradzac, ktore adresy istnieja.
+exports.forgotPassword = async (req, res) => {
+  try {
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const generic = { success: true, message: 'Jeśli konto o tym adresie istnieje, wysłaliśmy link do zmiany hasła.' };
+    if (!email) return res.json(generic);
+
+    const user = await User.findOne({ email }).select('_id email firstName');
+    if (user) {
+      const token = jwt.sign({ id: user._id, type: 'reset' }, JWT_SECRET, { expiresIn: '1h' });
+      const base = (process.env.FRONTEND_URL || 'https://lekarzeiterapeuci.pl').replace(/\/$/, '');
+      const link = `${base}/reset-hasla?token=${token}`;
+      try {
+        const emailService = require('../services/emailService');
+        await emailService.sendPasswordReset(user.email, link);
+      } catch (e) {
+        console.error('Password reset email failed:', e.message);
+      }
+    }
+    res.json(generic);
+  } catch (err) {
+    console.error('forgotPassword error:', err);
+    res.status(500).json({ success: false, message: 'Nie udało się wysłać linku.' });
+  }
+};
+
+// POST /api/auth/reset-password - ustawia nowe haslo na podstawie tokenu z maila.
+exports.resetPassword = async (req, res) => {
+  try {
+    const { token, newPassword } = req.body;
+    if (!token || !newPassword) return res.status(400).json({ success: false, message: 'Brak tokenu lub nowego hasła.' });
+
+    let decoded;
+    try { decoded = jwt.verify(token, JWT_SECRET); }
+    catch { return res.status(400).json({ success: false, message: 'Link wygasł lub jest nieprawidłowy. Poproś o nowy.' }); }
+    if (decoded.type !== 'reset') return res.status(400).json({ success: false, message: 'Nieprawidłowy token.' });
+
+    const user = await User.findById(decoded.id);
+    if (!user) return res.status(404).json({ success: false, message: 'Nie znaleziono konta.' });
+
+    const { sprawdzHaslo } = require('../utils/passwordPolicy');
+    const ocena = sprawdzHaslo(newPassword, { email: user.email, firstName: user.firstName, lastName: user.lastName });
+    if (!ocena.ok) return res.status(400).json({ success: false, message: ocena.message });
+
+    user.password = await User.hashPassword(newPassword);
+    await user.save();
+    res.json({ success: true, message: 'Hasło zostało zmienione. Możesz się zalogować.' });
+  } catch (err) {
+    console.error('resetPassword error:', err);
+    res.status(500).json({ success: false, message: 'Nie udało się zmienić hasła.' });
+  }
+};
+
+// PUT /api/auth/users/:id/password - administrator ustawia nowe haslo dowolnego konta.
+exports.adminResetPassword = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body;
+    if (!require('mongoose').isValidObjectId(id)) return res.status(400).json({ success: false, message: 'Nieprawidłowy identyfikator.' });
+    if (!newPassword) return res.status(400).json({ success: false, message: 'Podaj nowe hasło.' });
+
+    const user = await User.findById(id);
+    if (!user) return res.status(404).json({ success: false, message: 'Nie znaleziono konta.' });
+
+    const { sprawdzHaslo } = require('../utils/passwordPolicy');
+    const ocena = sprawdzHaslo(newPassword, { email: user.email, firstName: user.firstName, lastName: user.lastName });
+    if (!ocena.ok) return res.status(400).json({ success: false, message: ocena.message });
+
+    user.password = await User.hashPassword(newPassword);
+    await user.save();
+
+    try {
+      const { logActivity } = require('../services/auditService');
+      logActivity({ req, action: 'update', entityType: 'User', entityId: user._id,
+        entityLabel: `${user.firstName || ''} ${user.lastName || ''} (${user.email})`.trim(),
+        changes: [{ field: 'password', from: '***', to: '(zresetowane)' }] });
+    } catch {}
+
+    res.json({ success: true, message: 'Hasło zostało zresetowane.' });
+  } catch (err) {
+    console.error('adminResetPassword error:', err);
+    res.status(500).json({ success: false, message: 'Nie udało się zresetować hasła.' });
+  }
+};
+
+// GET /api/auth/users - lista kont do panelu zarzadzania rolami (tylko admin).
+// Zwraca dane podstawowe + role; bez hasel i tokenow. Opcjonalne filtry: search, role.
+exports.listUsers = async (req, res) => {
+  try {
+    const { search, role } = req.query;
+    const filtr = {};
+    if (role && ['administrator', 'sales', 'doctor', 'user'].includes(role)) filtr.role = role;
+    if (search && String(search).trim()) {
+      const bezpieczny = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rx = new RegExp(bezpieczny, 'i');
+      filtr.$or = [{ firstName: rx }, { lastName: rx }, { email: rx }, { phone: rx }];
+    }
+
+    const users = await User.find(filtr)
+      .select('firstName lastName email phone role createdAt')
+      .sort({ createdAt: -1 })
+      .limit(500);
+
+    res.json({
+      success: true,
+      data: {
+        users: users.map(u => ({
+          id: u._id, firstName: u.firstName, lastName: u.lastName,
+          email: u.email, phone: u.phone, role: u.role, createdAt: u.createdAt
+        }))
+      }
+    });
+  } catch (error) {
+    console.error('ListUsers error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
 exports.updateUserRole = async (req, res) => {
   try {
     const { role } = req.body;
@@ -298,6 +575,12 @@ exports.updateUserRole = async (req, res) => {
     const przed = await User.findById(id).select('role email firstName lastName');
     if (!przed) {
       return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    // Admin nie moze odebrac roli administratora samemu sobie - inaczej ostatni
+    // admin moglby przypadkiem zablokowac sobie (i wszystkim) dostep do panelu.
+    if (String(id) === String(req.user.id) && role !== 'administrator') {
+      return res.status(400).json({ success: false, message: 'Nie możesz odebrać sobie roli administratora.' });
     }
 
     const user = await User.findByIdAndUpdate(

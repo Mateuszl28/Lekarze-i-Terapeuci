@@ -3,8 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev || npm install --omit=dev
 COPY . .
-# Katalog na zyciorysy kandydatow - poza drzewem serwowanym statycznie.
-RUN mkdir -p private-uploads/cvs
+# Katalogi na pliki poza drzewem serwowanym statycznie: zyciorysy kandydatow i umowy.
+RUN mkdir -p private-uploads/cvs private-uploads/umowy
 EXPOSE 4000
 
 # Punkt startowy PRODUKCYJNY.

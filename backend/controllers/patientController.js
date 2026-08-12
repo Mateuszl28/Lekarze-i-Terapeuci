@@ -1,13 +1,30 @@
 const PatientSubmission = require('../models/PatientSubmission');
 const { encryptObject, decryptObject } = require('../utils/encryption');
 const { validatePESEL } = require('../utils/peselValidator');
-const Stripe = require('stripe');
+const paymentGateway = require('../services/paymentGateway');
 const emailService = require('../services/emailService');
 const { assignBestDoctor } = require('./doctorController');
+const routingService = require('../services/routingService');
 const DiscountCode = require('../models/DiscountCode');
 
-const stripeSecret = process.env.STRIPE_SECRET_KEY;
-const stripe = stripeSecret ? new Stripe(stripeSecret) : null;
+// Kod rabatowy do zastosowania w zamowieniu.
+//
+// Osoba, ktora zarejestrowala sie z kodem handlowca, ma go zapisanego na koncie
+// (User.salesDiscountCode) i dostaje go automatycznie przy KAZDYM zamowieniu -
+// bez przepisywania kodu recznie. Kod wpisany w formularzu ma pierwszenstwo:
+// klient moze uzyc innego, lepszego kodu, a my nie nadpisujemy jego wyboru.
+async function kodDoZastosowania(recznyKod, userId) {
+  if (recznyKod && String(recznyKod).trim()) return { kod: recznyKod, zKonta: false };
+  if (!userId) return { kod: null, zKonta: false };
+  try {
+    const User = require('../models/User');
+    const konto = await User.findById(userId).select('salesDiscountCode');
+    if (konto?.salesDiscountCode) return { kod: konto.salesDiscountCode, zKonta: true };
+  } catch (e) {
+    console.error('kodDoZastosowania:', e.message);
+  }
+  return { kod: null, zKonta: false };
+}
 
 function normalizePatient(patient = {}) {
   if (patient.contact) return patient;
@@ -76,9 +93,19 @@ exports.createSubmission = async (req, res) => {
     const encryptedData = encryptObject({ ...normalizedPatient, medical: medicalInfo || normalizedPatient.medical || {} });
     const encryptedMedicalInfo = medicalInfo ? encryptObject(medicalInfo) : null;
 
+    // Routing po slowach substytutach (jednostki): jesli tekst pacjenta (wybrana
+    // specjalizacja lub opis objawow) pasuje do jednostki, kierujemy zgloszenie na
+    // przypisana jej specjalizacje. Bez zdefiniowanych jednostek routing dziala jak dotad.
+    let effectiveSpecialization = specialization || null;
+    try {
+      const routingText = [specialization, req.body.symptomsDescription, req.body.symptoms, medicalInfo && medicalInfo.symptoms].filter(Boolean).join(' ');
+      const resolved = await routingService.resolveSpecialization(routingText);
+      if (resolved) effectiveSpecialization = resolved;
+    } catch (e) { /* brak jednostek albo blad - routing bez zmian */ }
+
     let assignedDoctorId = null;
     try {
-      const bestDoctor = await assignBestDoctor({ specialization: specialization || null, appointmentDate: appointmentDate || new Date(), appointmentTime: appointmentTime || null });
+      const bestDoctor = await assignBestDoctor({ specialization: effectiveSpecialization, appointmentDate: appointmentDate || new Date(), appointmentTime: appointmentTime || null });
       if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId;
     } catch (err) { console.error('Doctor assignment failed:', err.message); }
 
@@ -126,7 +153,7 @@ exports.createSubmission = async (req, res) => {
       submissionDate: submissionDate || new Date(), paymentStatus: 'created',
       appointmentDate: appointmentDate || null, appointmentTime: appointmentTime || null, consultationMethod: consultationMethod || null,
       assignedAdminId: assignedDoctorId, assignedAt: assignedDoctorId ? new Date() : null,
-      specialization: specialization || null,
+      specialization: effectiveSpecialization,
     });
 
     const patientEmail = normalizedPatient.contact?.email;
@@ -140,15 +167,23 @@ exports.createSubmission = async (req, res) => {
     let amountInGroszy = baseAmountInGroszy;
     let appliedDiscountCode = null;
 
-    if (discountCode) {
+    // Kod z formularza albo - gdy pusty - kod handlowca zapisany na koncie klienta.
+    const { kod: kodDoUzycia, zKonta } = await kodDoZastosowania(discountCode, finalUserId);
+
+    if (kodDoUzycia) {
       const { applyDiscount } = require('../services/discountService');
-      const result = await applyDiscount(discountCode, baseAmountInGroszy, {
-        userId: req.user?.id || null,
+      const result = await applyDiscount(kodDoUzycia, baseAmountInGroszy, {
+        userId: finalUserId || null,
         email: normalizedPatient.contact?.email || null
       });
       if (result.ok) {
         amountInGroszy = result.finalAmount;
         appliedDiscountCode = result.code;
+      } else if (zKonta) {
+        // Kod z konta przestal dzialac (wygasl, wyczerpal limit). Zamowienie idzie
+        // dalej po cenie regularnej - klient go nie wpisywal, wiec komunikat o
+        // bledzie kodu bylby dla niego niezrozumialy. Odnotowujemy w logu.
+        console.warn(`Kod handlowca "${kodDoUzycia}" z konta ${finalUserId} nie zostal zastosowany: ${result.message}`);
       } else {
         // Nieprawidlowy kod nie moze byc po cichu pominiety - wczesniej klient widzial
         // w przegladarce obnizona cene, a obciazany byl pelna kwota bez zadnego komunikatu.
@@ -156,37 +191,42 @@ exports.createSubmission = async (req, res) => {
       }
     }
 
+    // Kwoty i uzyty kod zapisujemy ZAWSZE, przed rozmowa z bramka. Wczesniej caly
+    // ten zapis siedzial w galezi Stripe, wiec gdy bramka byla niedostepna albo
+    // nieskonfigurowana, zgloszenie nie pamietalo ani kwoty, ani uzytego kodu -
+    // i pozniejsze rozliczenie (uzycie kodu, obrot handlowca) nie mialo czego naliczyc.
+    submission.baseAmount = baseAmountInGroszy;
+    submission.discountAmount = baseAmountInGroszy - amountInGroszy;
+    submission.finalAmount = amountInGroszy;
+    submission.discountCode = appliedDiscountCode;
+    await submission.save();
+
     let payment = null;
-    if (stripe) {
-      const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      const productName = serviceType || 'Opłata za usługę medyczną';
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-        line_items: [{ price_data: { currency: 'pln', product_data: { name: productName, description: `${submission.orderNumber}` }, unit_amount: amountInGroszy }, quantity: 1 }],
-        success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-        cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-        // Metadane trzeba powielic na PaymentIntent. Stripe NIE kopiuje metadanych sesji
-        // na powiazany PaymentIntent, przez co zdarzenia payment_intent.* przychodzily
-        // bez submissionId i byly po cichu ignorowane.
-        payment_intent_data: {
-          metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
+    if (paymentGateway.isConfigured()) {
+      const checkout = await paymentGateway.createCheckout({
+        submission,
+        amount: amountInGroszy,
+        description: serviceType || 'Opłata za usługę medyczną',
+        buyer: {
+          email: normalizedPatient.contact?.email || null,
+          firstName: normalizedPatient.contact?.firstName || null,
+          lastName: normalizedPatient.contact?.lastName || null
         },
+        customerIp: paymentGateway.clientIp(req)
       });
 
       // Zapis stanu platnosci na zgloszeniu, zeby dalo sie je pozniej zrekoncyliowac
       // z bramka i pokazac w panelu jako "oczekujaca".
-      submission.paymentSessionId = session.id;
-      submission.paymentProvider = 'stripe';
+      submission.paymentProvider = checkout.provider;
+      submission.paymentSessionId = checkout.sessionId;
+      submission.payuOrderId = checkout.orderId;
       submission.paymentStatus = 'pending';
-      submission.baseAmount = baseAmountInGroszy;
-      submission.discountAmount = baseAmountInGroszy - amountInGroszy;
-      submission.finalAmount = amountInGroszy;
-      submission.discountCode = appliedDiscountCode;
       submission.lastPaymentAttemptAt = new Date();
       await submission.save();
 
-      payment = { paymentUrl: session.url, sessionId: session.id, amount: amountInGroszy };
+      payment = { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: amountInGroszy };
+    } else {
+      console.error('Nie utworzono platnosci - brak skonfigurowanej bramki.', paymentGateway.diagnoza());
     }
 
     if (assignedDoctorId) {
@@ -201,6 +241,14 @@ exports.createSubmission = async (req, res) => {
 exports.createMedicalLeaveSubmission = async (req, res) => {
   try {
     const payload = req.body || {};
+
+    // Routing po slowach substytutach (jednostki) - jak w createSubmission.
+    let effectiveSpecialization = payload.specialization || null;
+    try {
+      const routingText = [payload.specialization, payload.symptoms, payload.diagnosis].filter(Boolean).join(' ');
+      const resolved = await routingService.resolveSpecialization(routingText);
+      if (resolved) effectiveSpecialization = resolved;
+    } catch (e) { /* routing bez zmian */ }
     if (!payload.patientFirstName || !payload.patientLastName) return res.status(400).json({ success: false, message: 'Required patient fields missing' });
     const discountCode = payload.discountCode;
 
@@ -254,7 +302,7 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
     }
 
     let assignedDoctorId = null;
-    try { const bestDoctor = await assignBestDoctor({ specialization: payload.specialization || null, appointmentDate: payload.appointmentDate || new Date(), appointmentTime: payload.appointmentTime || null }); if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId; } catch (err) { console.error(err.message); }
+    try { const bestDoctor = await assignBestDoctor({ specialization: effectiveSpecialization, appointmentDate: payload.appointmentDate || new Date(), appointmentTime: payload.appointmentTime || null }); if (bestDoctor?.userId) assignedDoctorId = bestDoctor.userId; } catch (err) { console.error(err.message); }
 
     let finalUserId = req.user?.id || null;
     if (payload.consent?.createAccount && payload.accountPassword && !finalUserId) {
@@ -302,7 +350,7 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
       submissionDate: new Date(), paymentStatus: 'created',
       appointmentDate: appointmentDateValue, appointmentTime: payload.appointmentTime || null, consultationMethod: payload.consultationMethod || null,
       assignedAdminId: assignedDoctorId, assignedAt: assignedDoctorId ? new Date() : null,
-      specialization: payload.specialization || null,
+      specialization: effectiveSpecialization,
     });
 
     const patientEmail = normalizedPatient.contact?.email;
@@ -319,45 +367,56 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
     let amountInGroszy = baseAmountInGroszy;
     let appliedDiscountCode = null;
 
-    if (discountCode) {
+    // Jak w createSubmission: pusty kod w formularzu => kod handlowca z konta klienta.
+    const { kod: kodDoUzycia, zKonta } = await kodDoZastosowania(discountCode, finalUserId);
+
+    if (kodDoUzycia) {
       const { applyDiscount } = require('../services/discountService');
-      const result = await applyDiscount(discountCode, baseAmountInGroszy, {
-        userId: req.user?.id || null,
+      const result = await applyDiscount(kodDoUzycia, baseAmountInGroszy, {
+        userId: finalUserId || null,
         email: normalizedPatient.contact?.email || null
       });
       if (result.ok) {
         amountInGroszy = result.finalAmount;
         appliedDiscountCode = result.code;
+      } else if (zKonta) {
+        console.warn(`Kod handlowca "${kodDoUzycia}" z konta ${finalUserId} nie zostal zastosowany: ${result.message}`);
       } else {
         return res.status(400).json({ success: false, message: result.message });
       }
     }
 
+    // Kwoty i kod zapisujemy przed rozmowa z bramka - patrz komentarz w createSubmission.
+    submission.baseAmount = baseAmountInGroszy;
+    submission.discountAmount = baseAmountInGroszy - amountInGroszy;
+    submission.finalAmount = amountInGroszy;
+    submission.discountCode = appliedDiscountCode;
+    await submission.save();
+
     let payment = null;
-    if (stripe) {
-      const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      const session = await stripe.checkout.sessions.create({
-        payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-        line_items: [{ price_data: { currency: 'pln', product_data: { name: payload.serviceType || 'L4 online', description: `${submission.orderNumber}` }, unit_amount: amountInGroszy }, quantity: 1 }],
-        success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-        cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-        payment_intent_data: {
-          metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
+    if (paymentGateway.isConfigured()) {
+      const checkout = await paymentGateway.createCheckout({
+        submission,
+        amount: amountInGroszy,
+        description: payload.serviceType || 'L4 online',
+        buyer: {
+          email: normalizedPatient.contact?.email || null,
+          firstName: normalizedPatient.contact?.firstName || null,
+          lastName: normalizedPatient.contact?.lastName || null
         },
+        customerIp: paymentGateway.clientIp(req)
       });
 
-      submission.paymentSessionId = session.id;
-      submission.paymentProvider = 'stripe';
+      submission.paymentProvider = checkout.provider;
+      submission.paymentSessionId = checkout.sessionId;
+      submission.payuOrderId = checkout.orderId;
       submission.paymentStatus = 'pending';
-      submission.baseAmount = baseAmountInGroszy;
-      submission.discountAmount = baseAmountInGroszy - amountInGroszy;
-      submission.finalAmount = amountInGroszy;
-      submission.discountCode = appliedDiscountCode;
       submission.lastPaymentAttemptAt = new Date();
       await submission.save();
 
-      payment = { paymentUrl: session.url, sessionId: session.id, amount: amountInGroszy };
+      payment = { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: amountInGroszy };
+    } else {
+      console.error('Nie utworzono platnosci - brak skonfigurowanej bramki.', paymentGateway.diagnoza());
     }
 
     if (assignedDoctorId) {
@@ -420,32 +479,60 @@ exports.createPaymentSessionForSubmission = async (req, res) => {
     const { getServicePrice } = require('../services/pricing');
     const amountInGroszy = submission.finalAmount ?? getServicePrice(submission.serviceType).amount;
 
-    if (!stripe) return res.status(500).json({ success: false, message: 'Stripe not configured' });
+    if (!paymentGateway.isConfigured()) {
+      console.error('Ponowienie platnosci niemozliwe - brak bramki.', paymentGateway.diagnoza());
+      return res.status(500).json({ success: false, message: 'Płatności nie są skonfigurowane' });
+    }
 
-    const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
     const productName = submission.serviceType
       || (submission.submissionType === 'prescription' ? 'Opłata za receptę' : 'Opłata za L4');
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card', 'blik', 'p24'], mode: 'payment',
-      line_items: [{ price_data: { currency: 'pln', product_data: { name: productName, description: `${submission.orderNumber}` }, unit_amount: Math.round(amountInGroszy) }, quantity: 1 }],
-      success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&submissionId=${submission._id}`,
-      cancel_url: `${baseUrl}/payment/cancel?submissionId=${submission._id}&session_id={CHECKOUT_SESSION_ID}`,
-      metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber },
-      payment_intent_data: {
-        metadata: { submissionId: submission._id.toString(), orderNumber: submission.orderNumber }
-      },
+
+    // Dane kupujacego sa zaszyfrowane - PayU potrzebuje adresu e-mail platnika.
+    // Blad odszyfrowania nie moze zablokowac platnosci: e-mail jest opcjonalny.
+    let buyer;
+    try {
+      const dane = decryptObject(submission.encryptedData);
+      buyer = {
+        email: dane.contact?.email || null,
+        firstName: dane.contact?.firstName || null,
+        lastName: dane.contact?.lastName || null
+      };
+    } catch (e) {
+      console.warn('Ponowienie platnosci: nie udalo sie odczytac danych platnika -', e.message);
+    }
+
+    const checkout = await paymentGateway.createCheckout({
+      submission,
+      amount: Math.round(amountInGroszy),
+      description: productName,
+      buyer,
+      customerIp: paymentGateway.clientIp(req)
     });
 
-    submission.paymentSessionId = session.id;
-    submission.paymentProvider = 'stripe';
+    submission.paymentProvider = checkout.provider;
+    submission.paymentSessionId = checkout.sessionId;
+    submission.payuOrderId = checkout.orderId;
     submission.paymentStatus = 'pending';
     submission.finalAmount = Math.round(amountInGroszy);
     submission.lastPaymentAttemptAt = new Date();
     await submission.save();
 
-    res.json({ success: true, data: { payment: { paymentUrl: session.url, sessionId: session.id, amount: Math.round(amountInGroszy) } } });
+    res.json({ success: true, data: { payment: { paymentUrl: checkout.paymentUrl, sessionId: checkout.sessionId, amount: Math.round(amountInGroszy) } } });
   } catch (error) { console.error('Payment session error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
 };
+
+// Zakres transakcji handlowca: kody rabatowe przypisane do jego placowek.
+// Dyrektor obejmuje placowki wszystkich swoich przedstawicieli. Pusta lista =
+// handlowiec bez przypisanych placowek nie widzi zadnych transakcji.
+async function salesOwnCodes(userId) {
+  // Jedna definicja zakresu sieci handlowca dla calego panelu (services/salesScope.js).
+  // Wczesniej ta funkcja miala wlasna, wezsza kopie logiki - liczyla wylacznie kody
+  // placowek, wiec lista transakcji handlowca nie pokazywala zamowien z jego
+  // wlasnych kodow, mimo ze wchodzily one do jego obrotu i prowizji.
+  const { salesScope } = require('../services/salesScope');
+  const { codes } = await salesScope(userId);
+  return codes;
+}
 
 exports.getSubmissions = async (req, res) => {
   try {
@@ -455,6 +542,12 @@ exports.getSubmissions = async (req, res) => {
     } = req.query;
     const query = {};
     const isSales = req.user?.role === 'sales';
+
+    // Handlowiec widzi tylko SWOJE transakcje (z kodow przypisanych do jego placowek).
+    if (isSales) {
+      const codes = await salesOwnCodes(req.user.id);
+      query.discountCode = { $in: codes };
+    }
 
     if (status && ['pending', 'reviewed', 'completed', 'cancelled'].includes(status)) query.status = status;
 
@@ -549,7 +642,7 @@ exports.getSubmissions = async (req, res) => {
 exports.getMySubmissions = async (req, res) => {
   try {
     const submissions = await PatientSubmission.find({ userId: req.user.id }).sort({ submittedAt: -1 }).limit(100);
-    return res.json({ success: true, data: { submissions: submissions.map(sub => ({ id: sub._id, submissionType: sub.submissionType, status: sub.status, submittedAt: sub.submittedAt, medicinesCount: sub.medicines?.length || 0, isRead: sub.isRead, adminNotes: sub.adminNotes, paymentStatus: sub.paymentStatus })) } });
+    return res.json({ success: true, data: { submissions: submissions.map(sub => ({ id: sub._id, submissionType: sub.submissionType, serviceType: sub.serviceType, status: sub.status, submittedAt: sub.submittedAt, medicinesCount: sub.medicines?.length || 0, isRead: sub.isRead, adminNotes: sub.adminNotes, paymentStatus: sub.paymentStatus })) } });
   } catch (error) { console.error('Get my submissions error:', error); return res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -565,6 +658,11 @@ exports.getTransactionSummary = async (req, res) => {
     const { dateFrom, dateTo, includeTest } = req.query;
 
     const match = {};
+    // Handlowiec: podsumowanie tylko z jego transakcji (kody jego placowek).
+    if (req.user?.role === 'sales') {
+      const codes = await salesOwnCodes(req.user.id);
+      match.discountCode = { $in: codes };
+    }
     if (includeTest !== 'true' && includeTest !== 'only') match.isTestTransaction = { $ne: true };
     if (includeTest === 'only') match.isTestTransaction = true;
 
@@ -637,7 +735,7 @@ exports.getSubmissionById = async (req, res) => {
     const decryptedPatient = decryptObject(submission.encryptedData);
     let decryptedMedicalInfo = null; if (submission.encryptedMedicalInfo) decryptedMedicalInfo = decryptObject(submission.encryptedMedicalInfo);
     const leaveDetails = submission.submissionType === 'medical_leave' && decryptedMedicalInfo ? { ...decryptedMedicalInfo, diagnosis: decryptedMedicalInfo.diagnosis || '', icd10Code: decryptedMedicalInfo.icd10Code || '', diagnosisDescription: decryptedMedicalInfo.diagnosisDescription || '', leaveReason: decryptedMedicalInfo.leaveReason || null, leaveStartDate: decryptedMedicalInfo.leaveStartDate || null, leaveEndDate: decryptedMedicalInfo.leaveEndDate || null, isHospitalized: decryptedMedicalInfo.isHospitalized || null, hospitalName: decryptedMedicalInfo.hospitalName || '', additionalNotes: decryptedMedicalInfo.additionalNotes || '', followUpVisit: decryptedMedicalInfo.followUpVisit || null, followUpDate: decryptedMedicalInfo.followUpDate || null, isHospitalizedFlag: decryptedMedicalInfo.isHospitalized || null } : undefined;
-    res.json({ success: true, data: { id: submission._id, submissionType: submission.submissionType, status: submission.status, submittedAt: submission.submittedAt, submissionDate: submission.submissionDate, medicines: submission.medicines, patient: decryptedPatient, medicalInfo: decryptedMedicalInfo, leaveDetails, adminNotes: submission.adminNotes, reviewedAt: submission.reviewedAt, isRead: submission.isRead, paymentStatus: submission.paymentStatus, paidAt: submission.paidAt, appointmentDate: submission.appointmentDate, appointmentTime: submission.appointmentTime, consultationMethod: submission.consultationMethod, assignedAdminId: submission.assignedAdminId, specialization: submission.specialization, serviceType: submission.serviceType, referralToPool: submission.referralToPool, pooledAt: submission.pooledAt } });
+    res.json({ success: true, data: { id: submission._id, submissionType: submission.submissionType, status: submission.status, submittedAt: submission.submittedAt, submissionDate: submission.submissionDate, medicines: submission.medicines, patient: decryptedPatient, medicalInfo: decryptedMedicalInfo, leaveDetails, adminNotes: submission.adminNotes, reviewedAt: submission.reviewedAt, isRead: submission.isRead, paymentStatus: submission.paymentStatus, paidAt: submission.paidAt, appointmentDate: submission.appointmentDate, appointmentTime: submission.appointmentTime, consultationMethod: submission.consultationMethod, assignedAdminId: submission.assignedAdminId, specialization: submission.specialization, serviceType: submission.serviceType, referralToPool: submission.referralToPool, pooledAt: submission.pooledAt, proassistVisitId: submission.proassistVisitId, proassistSync: submission.proassistSync } });
   } catch (error) { console.error('Get submission by ID error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -761,4 +859,104 @@ exports.getSubmissionStats = async (req, res) => {
     const todayCount = await PatientSubmission.countDocuments({ submittedAt: { $gte: today } });
     res.json({ success: true, data: { byStatus: counts, submittedToday: todayCount, total: Object.values(counts).reduce((a, b) => a + b, 0) } });
   } catch (error) { console.error('Stats error:', error); res.status(500).json({ success: false, message: 'Server error' }); }
+};
+// Reczne ponowienie wysylki wizyty do ProAssist dla jednego zgloszenia.
+// Zeruje licznik prob - administrator wywoluje to po usunieciu przyczyny bledu
+// (np. po powiazaniu lekarza ze specjalista ProAssist), wiec zgloszenie zaczyna
+// od nowa, nawet jesli wczesniej wyczerpalo automatyczne proby.
+exports.retryProassistSync = async (req, res) => {
+  try {
+    const submission = await PatientSubmission.findById(req.params.id);
+    if (!submission) return res.status(404).json({ success: false, message: 'Zgłoszenie nie zostało znalezione' });
+
+    if (submission.proassistVisitId) {
+      return res.json({
+        success: true,
+        message: 'Wizyta już istnieje w ProAssist',
+        data: { visitId: submission.proassistVisitId, status: 'synced' }
+      });
+    }
+
+    if (submission.paymentStatus !== 'paid') {
+      return res.status(409).json({
+        success: false,
+        message: `Zgłoszenie nie zostało opłacone (status płatności: ${submission.paymentStatus}) — wizyta nie może trafić do ProAssist.`
+      });
+    }
+
+    await PatientSubmission.updateOne(
+      { _id: submission._id },
+      { $set: { 'proassistSync.attempts': 0, 'proassistSync.status': 'pending', 'proassistSync.nextAttemptAt': null } }
+    );
+
+    // Odczyt po wyzerowaniu licznika - ensureVisit liczy kolejna probe od stanu,
+    // ktory dostanie w dokumencie.
+    const swiezy = await PatientSubmission.findById(submission._id);
+    const proassistSyncService = require('../services/proassistSyncService');
+    const wynik = await proassistSyncService.ensureVisit(swiezy);
+
+    const { logActivity } = require('../services/auditService');
+    logActivity({
+      req, action: 'status_change', entityType: 'PatientSubmission',
+      entityId: submission._id,
+      entityLabel: submission.orderNumber || String(submission._id),
+      changes: [{ field: 'proassistSync', from: 'ponowienie', to: wynik.ok ? 'wysłane' : 'błąd' }]
+    });
+
+    if (wynik.ok) {
+      return res.json({ success: true, message: 'Wizyta została utworzona w ProAssist', data: { visitId: wynik.visitId, status: 'synced' } });
+    }
+    return res.status(502).json({ success: false, message: `Wysyłka nieudana: ${wynik.reason}`, data: { status: 'pending' } });
+  } catch (error) {
+    console.error('Retry ProAssist sync error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// Zaleglosci integracji z ProAssist: zgloszenia oplacone, ktore nie maja wizyty.
+// Bez tego widoku nieudana wysylka byla widoczna wylacznie w logach kontenera.
+exports.getProassistQueue = async (req, res) => {
+  try {
+    const zgloszenia = await PatientSubmission.find({
+      paymentStatus: 'paid',
+      proassistVisitId: null,
+      'proassistSync.status': { $in: ['pending', 'failed'] }
+    })
+      .sort({ paidAt: 1 })
+      .limit(200)
+      .populate('assignedAdminId', 'firstName lastName')
+      .select('orderNumber submissionType status paidAt appointmentDate appointmentTime assignedAdminId proassistSync');
+
+    const dane = zgloszenia.map(s => ({
+      id: s._id,
+      orderNumber: s.orderNumber,
+      submissionType: s.submissionType,
+      status: s.status,
+      paidAt: s.paidAt,
+      appointmentDate: s.appointmentDate,
+      appointmentTime: s.appointmentTime,
+      doctorName: s.assignedAdminId
+        ? `${s.assignedAdminId.firstName || ''} ${s.assignedAdminId.lastName || ''}`.trim()
+        : null,
+      syncStatus: s.proassistSync?.status || 'pending',
+      attempts: s.proassistSync?.attempts || 0,
+      lastError: s.proassistSync?.lastError || null,
+      lastAttemptAt: s.proassistSync?.lastAttemptAt || null,
+      nextAttemptAt: s.proassistSync?.nextAttemptAt || null
+    }));
+
+    const proassistSyncService = require('../services/proassistSyncService');
+    res.json({
+      success: true,
+      data: {
+        integracjaSkonfigurowana: proassistSyncService.isConfigured(),
+        oczekujace: dane.filter(d => d.syncStatus === 'pending').length,
+        bledy: dane.filter(d => d.syncStatus === 'failed').length,
+        zgloszenia: dane
+      }
+    });
+  } catch (error) {
+    console.error('ProAssist queue error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
 };

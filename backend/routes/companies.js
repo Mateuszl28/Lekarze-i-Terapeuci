@@ -8,9 +8,10 @@ const router = express.Router();
 router.get('/', auth, isSalesOrAdmin, ctrl.listCompanies);
 router.get('/:id', auth, isSalesOrAdmin, ctrl.getCompany);
 
-// Zmiana danych firmy i przypisania handlowca - tylko administrator,
-// spojnie z reszta budowania struktury sprzedazowej (routes/salesStructure.js).
-router.post('/', auth, isAdministrator, ctrl.createCompany);
+// Dodanie firmy/placowki moze zglosic takze handlowiec, ale rekord powstaje
+// jako niezatwierdzony (approved:false) i czeka na akceptacje administratora -
+// samo zatwierdzenie i edycja pozostaja po stronie admina (PUT nizej).
+router.post('/', auth, isSalesOrAdmin, ctrl.createCompany);
 router.put('/:id', auth, isAdministrator, ctrl.updateCompany);
 
 // Notatki po rozmowie z klientem - takze handlowiec.

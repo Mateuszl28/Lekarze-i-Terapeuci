@@ -41,6 +41,12 @@ const doctorSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  // Status "jestem dostepny" ustawiany przez samego lekarza (Online/Offline w panelu).
+  // Rozny od isActive (flaga administratora). Offline = lekarz chwilowo nie przyjmuje.
+  isOnline: {
+    type: Boolean,
+    default: true,
+  },
   bio: {
     type: String,
     default: '',

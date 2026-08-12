@@ -59,10 +59,13 @@ const placowkaSchema = new mongoose.Schema({
   // Przedstawiciel, ktory obsluguje placowke (biezace przypisanie).
   // Musi wskazywac czlonka struktury o poziomie representative - egzekwowane nizej.
   // Wymagany tylko dla firmy glownej; oddzial dziedziczy handlowca po rodzicu.
+  // Opcjonalne: placowka zarejestrowana samodzielnie (z formularza rejestracji)
+  // nie ma jeszcze handlowca - admin przypisuje go przy zatwierdzeniu. Placowki
+  // dodawane przez admina/handlowca nadal wskazuja przedstawiciela (waliduje to nizej).
   acquiredBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'SalesMember',
-    required: function () { return !this.parent; }
+    default: null
   },
 
   // Stawka prowizji placowki od wlasnego obrotu netto. Ze schematu: 5%.
@@ -77,6 +80,15 @@ const placowkaSchema = new mongoose.Schema({
   assignmentHistory: [przypisaniePlacowkiSchema],
 
   isActive: {
+    type: Boolean,
+    default: true
+  },
+
+  // Zatwierdzenie przez administratora. Firme/placowke dodana przez handlowca
+  // trzeba zaakceptowac (approved:false do czasu decyzji admina). Rekordy dodane
+  // przez admina powstaja od razu zatwierdzone. Domyslnie true, zeby istniejace
+  // firmy (sprzed wdrozenia) dzialaly bez zmian.
+  approved: {
     type: Boolean,
     default: true
   }

@@ -42,7 +42,16 @@ export default function LoginPage() {
         throw new Error(data.message || "Nie udało się zalogować. Spróbuj ponownie.");
       }
 
-      router.push("/");
+      // Przekierowanie zaleznie od roli: lekarz -> panel lekarza,
+      // administrator/handlowiec -> panel zarzadzania, pacjent -> strona glowna.
+      let cel = "/";
+      try {
+        const meRes = await fetch(`${API_URL}/api/auth/me`, { credentials: "include" });
+        const rola = meRes.ok ? (await meRes.json())?.data?.user?.role : null;
+        if (rola === "doctor") cel = "/panel-lekarza";
+        else if (rola === "administrator" || rola === "sales") cel = "/admin";
+      } catch { /* w razie bledu zostaje strona glowna */ }
+      router.push(cel);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Wystąpił błąd podczas logowania. Spróbuj ponownie.");
@@ -109,8 +118,14 @@ export default function LoginPage() {
           >
             {loading ? "Logowanie..." : "Zaloguj się"}
           </button>
+
+          <div className="text-center">
+            <a href="/reset-hasla" className="text-sm text-[#064743] hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 rounded px-1">
+              Nie pamiętasz hasła?
+            </a>
+          </div>
         </form>
-        
+
         <p className="mt-4 text-center text-sm text-gray-600">
           Nie masz konta?{" "}
           <a href="/register" className="text-[#064743] hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 rounded px-1">

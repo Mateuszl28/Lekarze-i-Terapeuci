@@ -68,12 +68,55 @@ function assertSecrets() {
   }
 
   // Sekrety opcjonalne - brak nie zatrzymuje aplikacji, ale ogranicza funkcje.
-  if (!process.env.STRIPE_SECRET_KEY) {
-    console.warn('UWAGA: brak STRIPE_SECRET_KEY - platnosci sa wylaczone.');
-  }
-  if (!process.env.STRIPE_WEBHOOK_SECRET) {
-    console.warn('UWAGA: brak STRIPE_WEBHOOK_SECRET - webhooki platnosci beda odrzucane,');
-    console.warn('       wiec zadne zamowienie nie zostanie oznaczone jako oplacone.');
+  //
+  // Ostrzezenia dotycza AKTYWNEJ bramki. Wczesniej byly na sztywno o Stripe, wiec
+  // wdrozenie na PayU dostawalo mylacy komunikat "platnosci sa wylaczone" mimo
+  // poprawnej konfiguracji - i odwrotnie, brak kluczy PayU przechodzil bez slowa.
+  const payuKomplet = Boolean(
+    process.env.PAYU_CLIENT_ID && process.env.PAYU_CLIENT_SECRET && process.env.PAYU_POS_ID
+  );
+  const wybrana = (process.env.PAYMENT_PROVIDER || '').toLowerCase().trim();
+  const aktywna = wybrana === 'payu' ? 'payu'
+    : wybrana === 'stripe' ? 'stripe'
+      : payuKomplet ? 'payu'
+        : process.env.STRIPE_SECRET_KEY ? 'stripe' : null;
+
+  if (!aktywna) {
+    console.warn('UWAGA: zadna bramka platnosci nie jest skonfigurowana - platnosci sa wylaczone.');
+    console.warn('       PayU wymaga PAYU_CLIENT_ID, PAYU_CLIENT_SECRET, PAYU_POS_ID, PAYU_MD5_KEY.');
+    console.warn('       Stripe wymaga STRIPE_SECRET_KEY i STRIPE_WEBHOOK_SECRET.');
+  } else if (aktywna === 'payu') {
+    const braki = ['PAYU_CLIENT_ID', 'PAYU_CLIENT_SECRET', 'PAYU_POS_ID'].filter(k => !process.env[k]);
+    if (braki.length) {
+      console.warn(`UWAGA: wybrano PayU, ale brakuje: ${braki.join(', ')} - platnosci sa wylaczone.`);
+    }
+    if (!process.env.PAYU_MD5_KEY) {
+      console.warn('UWAGA: brak PAYU_MD5_KEY - powiadomienia PayU beda odrzucane,');
+      console.warn('       wiec zadne zamowienie nie zostanie oznaczone jako oplacone.');
+    }
+    if ((process.env.PAYU_ENV || '').toLowerCase() !== 'production') {
+      console.warn('UWAGA: PAYU_ENV != production - platnosci ida do sandboxa PayU.');
+    }
+    if (!process.env.PUBLIC_API_URL && !process.env.BACKEND_URL) {
+      console.warn('UWAGA: brak PUBLIC_API_URL - notifyUrl dla PayU wskaze na localhost,');
+      console.warn('       wiec powiadomienia o platnosciach nie dotra.');
+    }
+    // Przy Stripe dowodem uprawnienia do odczytu statusu bylo session_id doklejane
+    // przez bramke do adresu powrotnego. PayU nie doklada nic, wiec te role przejmuje
+    // podpisany token - a ten wymaga PAYMENT_LINK_SECRET. Bez niego pacjent BEZ KONTA
+    // wraca z bramki na strone, ktora nie moze pokazac mu statusu platnosci.
+    if (!process.env.PAYMENT_LINK_SECRET) {
+      console.warn('UWAGA: PayU + brak PAYMENT_LINK_SECRET - pacjent bez konta nie zobaczy');
+      console.warn('       statusu platnosci po powrocie z bramki. Ustaw PAYMENT_LINK_SECRET.');
+    }
+  } else {
+    if (!process.env.STRIPE_SECRET_KEY) {
+      console.warn('UWAGA: brak STRIPE_SECRET_KEY - platnosci sa wylaczone.');
+    }
+    if (!process.env.STRIPE_WEBHOOK_SECRET) {
+      console.warn('UWAGA: brak STRIPE_WEBHOOK_SECRET - webhooki platnosci beda odrzucane,');
+      console.warn('       wiec zadne zamowienie nie zostanie oznaczone jako oplacone.');
+    }
   }
   if (!process.env.PAYMENT_LINK_SECRET) {
     console.warn('UWAGA: brak PAYMENT_LINK_SECRET - linki do ponowienia platnosci sa wylaczone.');

@@ -51,7 +51,7 @@ class ProassistClient {
     }
   }
 
-  async request(method, endpoint, data = null, params = null) {
+  async request(method, endpoint, data = null, params = null, extraHeaders = null) {
     const token = await this.authenticate();
 
         try {
@@ -61,7 +61,10 @@ class ProassistClient {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
-          'Accept': 'application/json' 
+          'Accept': 'application/json',
+          // Nadpisania na koncu - PATCH w tym API wymaga wlasnego typu tresci
+          // (application/merge-patch+json), inaczej konczy sie odmowa 415.
+          ...(extraHeaders || {})
         },
         params,
         data
@@ -113,8 +116,23 @@ class ProassistClient {
     return this.request('GET', `/api/specialists/${specialistId}/services`);
   }
 
+  // Rozszerzone dane uslug specjalisty: czas trwania i widelki cenowe.
+  //
+  // UWAGA: w tej odpowiedzi `id` to identyfikator PRZYPISANIA usluga-specjalista-placowka,
+  // a nie samej uslugi - do wizyty (`services: [{id}]`) trzeba brac `servicesId`.
+  // Pomylenie tych dwoch pol podpiela do wizyty nieistniejaca usluge.
+  async getSpecialistServiceDetails(specialistId) {
+    return this.request('GET', `/api/specialists/${specialistId}/services-details`);
+  }
+
   async createVisit(visitData) {
     return this.request('POST', '/api/visits', visitData);
+  }
+
+  async updateVisit(visitId, visitData) {
+    return this.request('PATCH', `/api/visits/${visitId}`, visitData, null, {
+      'Content-Type': 'application/merge-patch+json'
+    });
   }
 
   async getPatientPrescriptions(patientId, visitId = null) {

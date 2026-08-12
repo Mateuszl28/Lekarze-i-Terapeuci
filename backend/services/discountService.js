@@ -1,5 +1,43 @@
 const DiscountCode = require('../models/DiscountCode');
 
+// Zniżka dla osoby korzystającej z kodu/linku polecającego. Kod polecający
+// (User.referralCode) dziala w kasie jak wielokrotny kod procentowy - polecony
+// dostaje ten rabat, a polecajacy osobno punkty (po oplaceniu, przez referredBy).
+const REFERRAL_DISCOUNT_PERCENT = parseInt(process.env.REFERRAL_DISCOUNT_PERCENT, 10) || 10;
+
+// Czy kod handlowca wymaga akceptacji administratora, zanim zadziała w kasie.
+// Czytane przy każdym wywołaniu, nie raz przy starcie - dzięki temu przełączenie
+// nie wymaga restartu procesu.
+const wymagaAkceptacji = () =>
+  String(process.env.DISCOUNT_REQUIRE_APPROVAL || '').toLowerCase() === 'true';
+
+// Sprawdza, czy podany kod to czyjs kod polecajacy i - jesli tak - zwraca rabat
+// procentowy. Zwraca null, gdy to nie kod polecajacy (wtedy leci dalej "nie istnieje").
+async function referralDiscount(code, baseAmount, ctx) {
+  const User = require('../models/User');
+  const owner = await User.findOne({ referralCode: code }).select('_id');
+  if (!owner) return null;
+
+  // Wlasnego kodu polecajacego nie mozna uzyc na wlasne zamowienie.
+  if (ctx.userId && String(owner._id) === String(ctx.userId)) {
+    return { ok: false, message: 'Nie możesz użyć własnego kodu polecającego.' };
+  }
+
+  const discountAmount = Math.round(baseAmount * (REFERRAL_DISCOUNT_PERCENT / 100));
+  const finalAmount = Math.max(0, baseAmount - discountAmount);
+  return {
+    ok: true,
+    code,
+    discountId: null,
+    type: 'percentage',
+    value: REFERRAL_DISCOUNT_PERCENT,
+    baseAmount,
+    discountAmount,
+    finalAmount,
+    isReferral: true
+  };
+}
+
 // Logika rabatow byla wczesniej skopiowana w trzech miejscach (routes/discount.js
 // oraz dwa razy w patientController.js) i w kazdym miejscu troche inna. Tutaj jest
 // jedna implementacja, z ktorej korzysta zarowno walidacja w formularzu, jak i checkout.
@@ -24,10 +62,23 @@ async function applyDiscount(rawCode, baseAmount, ctx = {}) {
   const discount = await DiscountCode.findOne({ code });
 
   if (!discount) {
+    // Nie ma takiego kodu rabatowego - sprawdzamy jeszcze kody polecajace (10%).
+    const ref = await referralDiscount(code, baseAmount, ctx);
+    if (ref) return ref;
     return { ok: false, message: 'Podany kod rabatowy nie istnieje.' };
   }
   if (!discount.isActive) {
     return { ok: false, message: 'Ten kod rabatowy jest nieaktywny.' };
+  }
+
+  // Obieg akceptacji kodów handlowca jest domyślnie WYŁĄCZONY.
+  //
+  // Włączony domyślnie okazał się pułapką: kody zakładane przez handlowców
+  // przestawały działać w checkoucie, a nikt nie wiedział dlaczego - komunikat
+  // widział wyłącznie pacjent przy zamówieniu, nie autor kodu. Kto chce tej
+  // kontroli, włącza ją świadomie przez DISCOUNT_REQUIRE_APPROVAL=true.
+  if (wymagaAkceptacji() && discount.approved === false) {
+    return { ok: false, message: 'Ten kod rabatowy nie został jeszcze zatwierdzony.' };
   }
 
   const now = new Date();
@@ -112,7 +163,13 @@ async function redeemDiscount(code, { userId, email, submissionId, amountOff }) 
   if (!code) return false;
 
   const discount = await DiscountCode.findOne({ code: code.trim().toUpperCase() });
-  if (!discount) return false;
+  if (!discount) {
+    // Najczestszy przypadek: uzyto kodu POLECAJACEGO (User.referralCode), ktory
+    // dziala jak rabat, ale nie ma dokumentu DiscountCode - wiec nie ma czego
+    // naliczac. Wczesniej wychodzilo to bez sladu i wygladalo na zgubione uzycie.
+    console.log(`Discount redemption: "${code}" nie jest kodem rabatowym (prawdopodobnie kod polecajacy) - brak licznika uzyc, submission ${submissionId}`);
+    return false;
+  }
 
   const effectiveMaxUses = discount.usageType === 'single' ? 1 : (discount.maxUses ?? null);
 
@@ -157,4 +214,4 @@ async function redeemDiscount(code, { userId, email, submissionId, amountOff }) 
   return true;
 }
 
-module.exports = { applyDiscount, redeemDiscount };
+module.exports = { applyDiscount, redeemDiscount, wymagaAkceptacji };

@@ -57,12 +57,19 @@ wartości domyślnej z repozytorium.
 | `JWT_REFRESH_SECRET` | tak | start przerwany bez niej |
 | `ENCRYPTION_KEY` | tak | start przerwany bez niej |
 | `MONGODB_URI` | tak | |
-| `STRIPE_SECRET_KEY` | do płatności | bez niej płatności wyłączone |
-| `STRIPE_WEBHOOK_SECRET` | **do płatności** | **bez niej żadne zamówienie nie zostanie oznaczone jako opłacone** |
-| `PAYMENT_LINK_SECRET` | do przypomnień | bez niej linki ponowienia płatności wyłączone |
+| `PAYMENT_PROVIDER` | nie | `payu` albo `stripe`. Bez niej: PayU, jeśli skonfigurowane, w przeciwnym razie Stripe |
+| `PAYU_CLIENT_ID` | do płatności PayU | OAuth, panel PayU |
+| `PAYU_CLIENT_SECRET` | do płatności PayU | OAuth, panel PayU |
+| `PAYU_POS_ID` | do płatności PayU | identyfikator punktu płatności (`merchantPosId`) |
+| `PAYU_MD5_KEY` | **do płatności PayU** | drugi klucz (MD5). **Bez niego powiadomienia są odrzucane, więc żadne zamówienie nie zostanie oznaczone jako opłacone** |
+| `PAYU_ENV` | **tak, przy PayU** | `production` albo `sandbox`. Domyślnie **sandbox** — na produkcji trzeba ustawić jawnie |
+| `STRIPE_SECRET_KEY` | do płatności Stripe | bez niej płatności Stripe wyłączone |
+| `STRIPE_WEBHOOK_SECRET` | **do płatności Stripe** | **bez niej żadne zamówienie nie zostanie oznaczone jako opłacone** |
+| `PAYMENT_LINK_SECRET` | **tak przy PayU** | linki ponowienia płatności; przy PayU **także dowód uprawnienia dla pacjenta bez konta** — bez niej nie zobaczy on statusu po powrocie z bramki |
 | `FRONTEND_URL` | tak | używana w adresach powrotnych z bramki |
 | `EMAIL_HOST/PORT/USER/PASS` | do maili | |
-| `PROASSIST_API_URL/USERNAME/API_KEY` | do ProAssist | |
+| `PROASSIST_API_URL/USERNAME/API_KEY` | **do ProAssist** | bez `USERNAME` i `API_KEY` wizyty nie trafiają do ProAssist — czekają w kolejce (panel → zakładka **ProAssist**) i zostaną wysłane automatycznie po uzupełnieniu kluczy |
+| `PROASSIST_SERVICE_MAP` | zalecana | JSON: nazwa usługi → ID usługi w ProAssist, np. `{"L4 online": 12, "e-Recepta online": 8}`. Bez niej usługa dobierana jest po nazwie — działa, ale nazwy po obu stronach muszą być zbliżone |
 | `PUBLIC_API_URL` | **do przypomnień** | publiczny adres API. Bez niej linki w mailach wskazują na `localhost` i są martwe |
 | `ENCRYPTION_KEY_PREVIOUS` | **tylko na czas migracji** | usunąć po kroku 4 |
 | `BOOKING_LEAD_MINUTES` | nie | minimalne wyprzedzenie rezerwacji, domyślnie 30 |
@@ -130,8 +137,47 @@ walidacji**, a więc serwis przestanie przyjmować zamówienia. Skrypt mapuje
 
 ---
 
-## 5. Konfiguracja webhooka Stripe
+## 5. Konfiguracja bramki płatności
 
+### 5a. PayU (domyślna, gdy skonfigurowana)
+
+W panelu PayU → **Moje sklepy** → punkt płatności (POS) odczytać:
+
+| Panel PayU | Zmienna |
+|---|---|
+| ID punktu płatności | `PAYU_POS_ID` |
+| Drugi klucz (MD5) | `PAYU_MD5_KEY` |
+| OAuth — `client_id` | `PAYU_CLIENT_ID` |
+| OAuth — `client_secret` | `PAYU_CLIENT_SECRET` |
+
+Adres powiadomień (notify) system podaje PayU **sam przy każdym zamówieniu**, na
+podstawie `PUBLIC_API_URL`:
+
+```
+https://<adres-api>/api/payments/payu/notify
+```
+
+Dlatego `PUBLIC_API_URL` musi wskazywać publiczny adres API — bez niej `notifyUrl`
+wskaże `localhost` i żadne powiadomienie nie dotrze, więc **żadne zamówienie nie
+zostanie oznaczone jako opłacone**. Jeśli w panelu PayU jest osobne pole na adres
+powiadomień, wpisać ten sam adres.
+
+Podpis powiadomienia weryfikowany jest z surowych bajtów treści plus `PAYU_MD5_KEY`
+(nagłówek `OpenPayU-Signature`, MD5 lub SHA-256 zależnie od konfiguracji POS).
+Trasa jest zamontowana przed `express.json()` (`index.js`) — tak samo jak webhook
+Stripe. Bez `PAYU_MD5_KEY` powiadomienia są odrzucane z kodem 400.
+
+Obsługiwane statusy zamówienia: `COMPLETED` → opłacone, `CANCELED` → nieudane,
+`PENDING` / `WAITING_FOR_CONFIRMATION` / `NEW` → oczekujące. Powiadomienie o
+zwrocie (`refund.status = FINALIZED`) ustawia status **refunded**.
+
+**`PAYU_ENV` domyślnie to `sandbox`.** Na produkcji ustawić `production` — inaczej
+płatności pójdą do środowiska testowego PayU, a transakcje zostaną oznaczone jako
+testowe (`isTestTransaction`).
+
+### 5b. Webhook Stripe
+
+Dotyczy tylko wdrożeń używających Stripe (`PAYMENT_PROVIDER=stripe`).
 W panelu Stripe → Developers → Webhooks dodać endpoint:
 
 ```
@@ -157,7 +203,19 @@ Sekret podpisujący (`whsec_…`) wpisać jako `STRIPE_WEBHOOK_SECRET`.
 npm test        # 73 testy, wszystkie muszą przejść
 ```
 
-Na środowisku testowym, z `stripe listen --forward-to <api>/api/payments/webhook`:
+**PayU (sandbox).** `PAYU_ENV=sandbox`, `PUBLIC_API_URL` wskazujący na adres
+osiągalny z internetu (przy pracy lokalnej — tunel, np. `ngrok`; PayU musi móc
+wywołać `notifyUrl`):
+
+1. Złożyć zgłoszenie → przekierowanie na stronę płatności PayU, status **Oczekuje na płatność**
+2. Zapłacić kartą testową PayU `4444 3333 2222 1111`, CVV `123`, data w przyszłości
+3. Po powrocie: przychodzi powiadomienie ze statusem `COMPLETED`, status zmienia się
+   na **Zapłacono**, rośnie licznik użyć kodu rabatowego, obrót handlowca uwzględnia zamówienie
+
+Jeśli krok 3 nie następuje, sprawdzić w logach `PayU notify:` — komunikat wskazuje,
+czy powiadomienie w ogóle dotarło, czy odpadło na weryfikacji podpisu.
+
+Na środowisku testowym Stripe, z `stripe listen --forward-to <api>/api/payments/webhook`:
 
 1. Złożyć zgłoszenie → status **Oczekuje na płatność**, nadany numer `LT-…`
 2. Zapłacić kartą `4242 4242 4242 4242` → przychodzi `checkout.session.completed`,
@@ -190,5 +248,8 @@ serwisu.
 - Przepływ płatności był weryfikowany testami jednostkowymi i lokalnie na bazie
   w pamięci; **nie był uruchamiany przeciw rzeczywistemu API Stripe ani ProAssist**.
   Krok 6 jest z tego powodu obowiązkowy.
-- Migracja Stripe → Przelewy24 nie została wykonana (odłożona na życzenie).
+- Integracja z PayU (REST API v2.1) jest wykonana i jest domyślną bramką, gdy
+  ustawione są zmienne `PAYU_*`. Stripe pozostaje obsługiwany równolegle —
+  wyboru dokonuje `PAYMENT_PROVIDER`. Integracja PayU **nie była uruchamiana
+  przeciw rzeczywistemu API PayU** — wymaga przejścia testu z sekcji 6.
   Model danych ma pole `paymentProvider` przygotowane pod tę zmianę.

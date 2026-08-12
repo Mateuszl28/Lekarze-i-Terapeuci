@@ -46,8 +46,11 @@ export default function OrderDetailPage() {
     if (status === 'completed') return 'bg-green-100 text-green-800';
     if (status === 'reviewed') return 'bg-blue-100 text-blue-800';
 
+    if (paymentStatus === 'paid') return 'bg-green-100 text-green-800';
+    if (paymentStatus === 'failed') return 'bg-red-100 text-red-800';
+    if (paymentStatus === 'pending') return 'bg-amber-100 text-amber-800';
+    if (paymentStatus === 'created') return 'bg-slate-100 text-slate-700';
     if (paymentStatus && UNPAID_STATUSES.includes(paymentStatus)) return 'bg-orange-100 text-orange-800';
-    if (paymentStatus === 'paid') return 'bg-teal-100 text-teal-800';
     return 'bg-yellow-100 text-yellow-800';
   };
 

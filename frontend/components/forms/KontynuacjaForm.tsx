@@ -19,7 +19,11 @@ import {
   SubmitBtn,
   FormNote,
   useAuthPrefill,
-  DiscountSection
+  DiscountSection,
+  getReferralCodeFromClient,
+  AddressFields,
+  emptyAddress,
+  validateAddress
 } from "./shared";
 
 export function KontynuacjaForm() {
@@ -28,6 +32,7 @@ export function KontynuacjaForm() {
   const [pesel, setPesel] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [address, setAddress] = useState(emptyAddress);
   const [treatmentFrom, setTreatmentFrom] = useState("");
   const [sideEffects, setSideEffects] = useState("Nie");
   const [sideEffectsDesc, setSideEffectsDesc] = useState("");
@@ -44,6 +49,7 @@ export function KontynuacjaForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [discountCode, setDiscountCode] = useState("");
   const [finalAmount, setFinalAmount] = useState(0);
+  const [refCode] = useState(getReferralCodeFromClient);
 
   const isLoggedIn = useAuthPrefill({ setFullName, setEmail, setPhone, setPesel });
   const searchParams = useSearchParams();
@@ -154,6 +160,8 @@ export function KontynuacjaForm() {
       newErrors.accountPassword = "Hasło musi mieć co najmniej 6 znaków.";
     }
 
+    Object.assign(newErrors, validateAddress(address));
+
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       
@@ -173,7 +181,7 @@ export function KontynuacjaForm() {
         credentials: "include",
         body: JSON.stringify({
           serviceType: type,
-          patient: { firstName, lastName, pesel, phone, email, contact: { firstName, lastName, pesel, phone, email } },
+          patient: { firstName, lastName, pesel, phone, email, ...address, contact: { firstName, lastName, pesel, phone, email, ...address } },
           medicines: selectedMeds.map(m => ({
             medicineId: m.medicineId,
             medicineName: m.name,
@@ -276,7 +284,12 @@ export function KontynuacjaForm() {
               />
               {errors.email && <p className="text-xs text-red-500 font-medium mt-1">{errors.email}</p>}
             </div>
-            
+
+            <div className="pt-2 border-t border-slate-100">
+              <label className={labelCls}>Adres pacjenta</label>
+              <AddressFields address={address} setAddress={setAddress} errors={errors} />
+            </div>
+
             <div className="pt-2 border-t border-slate-100">
               <label className={labelCls}>Wybierz specjalizację lekarza (opcjonalnie)</label>
               <select className={`${inputCls} bg-white`} value={specialization} onChange={e => setSpecialization(e.target.value)}>
@@ -398,10 +411,11 @@ export function KontynuacjaForm() {
         </div>
       )}
 
-      <DiscountSection 
+      <DiscountSection
         baseAmount={amount}
         serviceType={type}
-        
+        initialCode={refCode}
+        disabled={!fullName.trim() || !pesel.trim() || !phone.trim() || !email.trim() || Object.keys(validateAddress(address)).length > 0}
         onDiscountApplied={(code, newAmount) => {
           setDiscountCode(code);
           setFinalAmount(newAmount);

@@ -4,6 +4,13 @@ const User = require('../models/User');
 const PatientSubmission = require('../models/PatientSubmission');
 const { decryptObject } = require('../utils/encryption');
 
+// Ponowienia wysylki wizyty do ProAssist. Odstepy rosna, bo typowe przyczyny
+// niepowodzenia sa albo chwilowe (niedostepne API), albo wymagaja czyjejs reakcji
+// (nieprzypisany lekarz, lekarz niezsynchronizowany ze specjalistami ProAssist) -
+// w obu przypadkach dobijanie sie co minute przez dobe niczego nie poprawia.
+const MAX_SYNC_ATTEMPTS = 8;
+const BACKOFF_MINUTES = [1, 5, 15, 60, 180, 360, 720, 1440];
+
 class ProassistSyncService {
 
     dayOfWeekMap = {
@@ -255,98 +262,267 @@ class ProassistSyncService {
     return null;
   }
 
+  // Czy integracja ma czym sie uwierzytelnic. Bez tego kazda proba konczy sie 401,
+  // a to nie jest wina konkretnego zgloszenia - dlatego takiej proby nie liczymy
+  // do limitu ponowien (patrz ensureVisit).
+  isConfigured() {
+    return Boolean(process.env.PROASSIST_USERNAME && process.env.PROASSIST_API_KEY);
+  }
+
+  // Wariant zachowujacy dotychczasowa umowe: null zamiast wyjatku.
+  // Uzywany tam, gdzie wywolujacy nie potrafi obsluzyc przyczyny bledu.
   async createVisitForSubmission(submission, patientId) {
     try {
-      // Ostatnia linia obrony: do ProAssist trafiaja wylacznie zgloszenia oplacone.
-      // Wywolujacy powinni to sprawdzic wczesniej, ale wizyta jest wysylana
-      // z oznaczeniem ONLINE_PAYMENT/confirmed, wiec blad po tej stronie oznaczalby
-      // nieprawdziwy wpis w dokumentacji medycznej. Warunek zostaje tutaj na stale.
-      if (submission.paymentStatus !== 'paid') {
-        console.error(
-          `Odmowa utworzenia wizyty w ProAssist dla ${submission.orderNumber || submission._id}: ` +
-          `status platnosci "${submission.paymentStatus}", wymagany "paid".`
-        );
-        return null;
-      }
-
-      const doctor = await Doctor.findOne({ userId: submission.assignedAdminId });
-      if (!doctor || !doctor.proassistId) {
-        throw new Error('Assigned doctor not found or not synced with Proassist');
-      }
-
-      const specialistId = parseInt(doctor.proassistId, 10);
-      let venueId = doctor.proassistVenueId;
-      if (!venueId || venueId === 1) {
-        try {
-          const venuesData = await proassistClient.request('GET', '/api/venues');
-          const venues = Array.isArray(venuesData) ? venuesData : (venuesData.member || []);
-          if (venues.length > 0) venueId = venues[0].id;
-        } catch (e) {}
-      }
-      venueId = venueId || 1;
-
-      const servicesData = await proassistClient.getSpecialistServices(specialistId);
-      const services = Array.isArray(servicesData) ? servicesData : (servicesData.member || []);
-
-            let serviceId = 1; 
-      if (services.length > 0) {
-        serviceId = parseInt(services[0].id || services[0].serviceId, 10) || 1;
-      }
-
-      // Termin wizyty bierzemy z rezerwacji pacjenta. Wczesniej byl wyliczany jako
-      // "teraz +15 min", a wybrany termin ignorowany - w ProAssist ladowala wizyta
-      // o innej godzinie niz umowiona. Dodatkowo dateStr bylo w UTC, a godzina
-      // w czasie lokalnym serwera, wiec wieczorem wizyta trafiala na kolejny dzien,
-      // a po 23:45 godzina koncowa wypadala przed poczatkowa.
-      const { warsawToUtc, CLINIC_TIMEZONE } = require('../utils/datetime');
-      const fmt = (d) => new Intl.DateTimeFormat('en-GB', {
-        timeZone: CLINIC_TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: false
-      }).format(d);
-      const fmtDate = (d) => new Intl.DateTimeFormat('en-CA', {
-        timeZone: CLINIC_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit'
-      }).format(d);
-
-      let startAt;
-      if (submission.appointmentDate && submission.appointmentTime) {
-        const dateOnly = fmtDate(new Date(submission.appointmentDate));
-        startAt = warsawToUtc(dateOnly, submission.appointmentTime);
-      }
-      // Zgloszenia bez rezerwacji terminu (np. e-recepta) obslugujemy od biezacej chwili.
-      if (!startAt || Number.isNaN(startAt.getTime())) startAt = new Date();
-
-      const endAt = new Date(startAt.getTime() + 15 * 60000);
-      const dateStr = fmtDate(startAt);
-      const timeFrom = fmt(startAt);
-      const timeTo = fmt(endAt);
-
-      const visitPayload = {
-        date: dateStr,
-        timeFrom: timeFrom,
-        timeTo: timeTo,
-        // Kwoty w schemacie sa w groszach i nosza nazwe finalAmount.
-        // Wczesniej odczytywano nieistniejace pole `amount`, wiec do dokumentacji
-        // medycznej trafial zapis "oplacone online, 0 zl" przy kazdej wizycie.
-        paidAmount: (submission.finalAmount || 0) / 100,
-        paidAmountSum: (submission.finalAmount || 0) / 100,
-        paymentMethod: 'ONLINE_PAYMENT', 
-        confirmed: true,
-        cancelled: false,
-        completed: true,
-        venueId: venueId,
-        specialistId: specialistId,
-        patientId: parseInt(patientId, 10),
-        services: [{ id: serviceId }]
-      };
-
-      const newVisit = await proassistClient.createVisit(visitPayload);
-      if (newVisit && newVisit.id) {
-        return newVisit.id.toString();
-      }
-      return null;
+      return await this.createVisitOrThrow(submission, patientId);
     } catch (err) {
       console.error('Failed to create visit in Proassist:', err.response?.data || err.message);
       return null;
     }
+  }
+
+  async createVisitOrThrow(submission, patientId) {
+    // Ostatnia linia obrony: do ProAssist trafiaja wylacznie zgloszenia oplacone.
+    // Wywolujacy powinni to sprawdzic wczesniej, ale wizyta jest wysylana
+    // z oznaczeniem ONLINE_PAYMENT/confirmed, wiec blad po tej stronie oznaczalby
+    // nieprawdziwy wpis w dokumentacji medycznej. Warunek zostaje tutaj na stale.
+    if (submission.paymentStatus !== 'paid') {
+      console.error(
+        `Odmowa utworzenia wizyty w ProAssist dla ${submission.orderNumber || submission._id}: ` +
+        `status platnosci "${submission.paymentStatus}", wymagany "paid".`
+      );
+      return null;
+    }
+
+    // Bez tego warunku zapytanie o userId: null trafialoby w dowolnego lekarza bez
+    // przypisanego konta - wizyta pacjenta wyladowalaby u kogos przypadkowego.
+    if (!submission.assignedAdminId) {
+      throw new Error('Zgloszenie nie ma przypisanego lekarza');
+    }
+
+    const doctor = await Doctor.findOne({ userId: submission.assignedAdminId });
+    if (!doctor) {
+      throw new Error('Przypisany lekarz nie ma profilu lekarza w systemie');
+    }
+    if (!doctor.proassistId) {
+      throw new Error('Przypisany lekarz nie jest powiazany ze specjalista w ProAssist');
+    }
+
+    const specialistId = parseInt(doctor.proassistId, 10);
+    let venueId = doctor.proassistVenueId;
+    if (!venueId || venueId === 1) {
+      try {
+        const venuesData = await proassistClient.request('GET', '/api/venues');
+        const venues = Array.isArray(venuesData) ? venuesData : (venuesData.member || []);
+        if (venues.length > 0) venueId = venues[0].id;
+      } catch (e) {}
+    }
+    venueId = venueId || 1;
+
+    // Usluge dobieramy do tego, co pacjent faktycznie zamowil. Wczesniej brana
+    // byla po prostu services[0] - lista z ProAssist nie ma znaczacej kolejnosci,
+    // wiec wizyty trafialy na przypadkowa pozycje (najczesciej "usluge wdrozenia"),
+    // a do dokumentacji i rozliczen szlo inne swiadczenie niz kupione.
+    const { resolveServiceId } = require('./proassistServices');
+    const wybor = await resolveServiceId(specialistId, {
+      serviceType: submission.serviceType,
+      specialization: submission.specialization,
+      submissionType: submission.submissionType
+    });
+
+    if (!wybor.id) {
+      // Blad, nie ciche pominiecie: zapis na niewlasciwa usluge trafilby do
+      // dokumentacji medycznej. Zgloszenie zostaje w kolejce (ensureVisit),
+      // wiec po ustawieniu PROASSIST_SERVICE_MAP wysylka pojdzie sama.
+      throw new Error(
+        `Nie znaleziono uslugi ProAssist dla "${submission.serviceType || submission.specialization || submission.submissionType}" ` +
+        `u specjalisty ${specialistId} (${wybor.sposob}). Dostepne: ${wybor.dostepne.join(', ') || 'brak'}. ` +
+        `Ustaw PROASSIST_SERVICE_MAP, zeby przypisac usluge jawnie.`
+      );
+    }
+
+    const serviceId = wybor.id;
+    // Dopasowanie po nazwie bywa przyblizone - zapisujemy, na jakiej podstawie
+    // zapadl wybor, zeby dalo sie to zweryfikowac bez zgadywania.
+    console.log(
+      `ProAssist: "${submission.serviceType || submission.specialization}" -> ` +
+      `usluga ${serviceId} "${wybor.name}" (${wybor.sposob}), ` +
+      `czas trwania ${wybor.lengthTime || 15} min${wybor.lengthTime ? '' : ' (domyslny - brak lengthTime w ProAssist)'}`
+    );
+
+    // Termin wizyty bierzemy z rezerwacji pacjenta. Wczesniej byl wyliczany jako
+    // "teraz +15 min", a wybrany termin ignorowany - w ProAssist ladowala wizyta
+    // o innej godzinie niz umowiona. Dodatkowo dateStr bylo w UTC, a godzina
+    // w czasie lokalnym serwera, wiec wieczorem wizyta trafiala na kolejny dzien,
+    // a po 23:45 godzina koncowa wypadala przed poczatkowa.
+    const { warsawToUtc, CLINIC_TIMEZONE } = require('../utils/datetime');
+    const fmt = (d) => new Intl.DateTimeFormat('en-GB', {
+      timeZone: CLINIC_TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: false
+    }).format(d);
+    const fmtDate = (d) => new Intl.DateTimeFormat('en-CA', {
+      timeZone: CLINIC_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(d);
+
+    let startAt;
+    if (submission.appointmentDate && submission.appointmentTime) {
+      const dateOnly = fmtDate(new Date(submission.appointmentDate));
+      startAt = warsawToUtc(dateOnly, submission.appointmentTime);
+    }
+    // Zgloszenia bez rezerwacji terminu (np. e-recepta) obslugujemy od biezacej chwili.
+    if (!startAt || Number.isNaN(startAt.getTime())) startAt = new Date();
+
+    // Czas trwania bierzemy z konfiguracji uslugi w ProAssist (`lengthTime`).
+    // Wczesniej bylo tu na sztywno 15 minut, wiec kazda wizyta - takze
+    // konsultacja psychiatryczna czy dermatologiczna, ktore trwaja dluzej -
+    // dostawala godzine zakonczenia 15 minut po rozpoczeciu. Ta godzina idzie
+    // do grafiku lekarza i do powiadomien wysylanych pacjentowi przez ProAssist.
+    const czasTrwania = wybor.lengthTime || 15;
+    const endAt = new Date(startAt.getTime() + czasTrwania * 60000);
+    const dateStr = fmtDate(startAt);
+    const timeFrom = fmt(startAt);
+    const timeTo = fmt(endAt);
+
+    const visitPayload = {
+      date: dateStr,
+      timeFrom: timeFrom,
+      timeTo: timeTo,
+      // Kwoty w schemacie sa w groszach i nosza nazwe finalAmount.
+      // Wczesniej odczytywano nieistniejace pole `amount`, wiec do dokumentacji
+      // medycznej trafial zapis "oplacone online, 0 zl" przy kazdej wizycie.
+      paidAmount: (submission.finalAmount || 0) / 100,
+      paidAmountSum: (submission.finalAmount || 0) / 100,
+      paymentMethod: 'ONLINE_PAYMENT',
+      confirmed: true,
+      cancelled: false,
+      // Wizyta dopiero sie odbedzie, wiec nie jest zrealizowana. Wczesniej szlo tu
+      // `completed: true` juz w chwili platnosci - w ProAssist wizyta ladowala od razu
+      // jako odbyta, przez co nie bylo jej wsrod umowionych i rejestracja jej nie
+      // widziala. Na zrealizowana oznaczamy ja przy domykaniu zgloszenia przez
+      // lekarza (markVisitCompleted).
+      completed: false,
+      venueId: venueId,
+      specialistId: specialistId,
+      patientId: parseInt(patientId, 10),
+      services: [{ id: serviceId }]
+    };
+
+    const newVisit = await proassistClient.createVisit(visitPayload);
+    if (newVisit && newVisit.id) {
+      return newVisit.id.toString();
+    }
+    // Odpowiedz bez identyfikatora oznacza, ze wizyta nie powstala. Wczesniej
+    // zwracano tu null nieodrozniale od "nie wolno bylo utworzyc", przez co
+    // zgloszenie cicho zostawalo bez wizyty.
+    throw new Error('ProAssist nie zwrocil identyfikatora utworzonej wizyty');
+  }
+
+  // Jedyne wejscie do wysylki wizyty. Kazde wywolanie konczy sie zapisanym stanem:
+  // wizyta powstala, albo zgloszenie ma zaplanowana kolejna probe, albo jest
+  // oznaczone jako wymagajace reakcji obslugi. Nie ma sciezki, w ktorej zgloszenie
+  // po cichu zostaje bez wizyty - to bylo zrodlem "wizyty nie ma w ProAssist".
+  //
+  // Zwraca { ok, visitId, reason }.
+  async ensureVisit(submissionOrId) {
+    const submission = typeof submissionOrId === 'object' && submissionOrId._id
+      ? submissionOrId
+      : await PatientSubmission.findById(submissionOrId);
+
+    if (!submission) return { ok: false, reason: 'Zgloszenie nie istnieje' };
+
+    if (submission.proassistVisitId) {
+      await this._markSynced(submission._id);
+      return { ok: true, visitId: submission.proassistVisitId, reason: 'Wizyta juz istnieje' };
+    }
+
+    if (submission.paymentStatus !== 'paid') {
+      await PatientSubmission.updateOne(
+        { _id: submission._id },
+        { $set: { 'proassistSync.status': 'not_required' } }
+      );
+      return { ok: false, reason: `Zgloszenie nieoplacone (${submission.paymentStatus})` };
+    }
+
+    // Brak konfiguracji to problem srodowiska, nie zgloszenia - proby nie liczymy,
+    // zeby po uzupelnieniu kluczy zaleglosci nie byly juz "wyczerpane".
+    if (!this.isConfigured()) {
+      const reason = 'Integracja ProAssist nie jest skonfigurowana (PROASSIST_USERNAME / PROASSIST_API_KEY)';
+      await PatientSubmission.updateOne({ _id: submission._id }, {
+        $set: {
+          'proassistSync.status': 'pending',
+          'proassistSync.lastError': reason,
+          'proassistSync.lastAttemptAt': new Date(),
+          'proassistSync.nextAttemptAt': new Date(Date.now() + 15 * 60 * 1000)
+        }
+      });
+      return { ok: false, reason };
+    }
+
+    try {
+      const patientId = await this.syncPatient(submission);
+      if (!patientId) throw new Error('Nie udalo sie zalozyc pacjenta w ProAssist');
+
+      const visitId = await this.createVisitOrThrow(submission, patientId);
+      if (!visitId) throw new Error('Wizyta nie zostala utworzona');
+
+      // Zapis warunkowy: rownolegly przebieg (webhook + ponowienie) nie nadpisze
+      // wizyty juz zapisanej przez ten drugi.
+      await PatientSubmission.updateOne(
+        { _id: submission._id, proassistVisitId: null },
+        { $set: { proassistVisitId: visitId } }
+      );
+      await this._markSynced(submission._id);
+
+      console.log(`ProAssist: utworzono wizyte ${visitId} dla zgloszenia ${submission.orderNumber || submission._id}`);
+      return { ok: true, visitId };
+    } catch (err) {
+      const reason = err.response?.data?.detail || err.response?.data?.message || err.message;
+      const attempts = (submission.proassistSync?.attempts || 0) + 1;
+      const wyczerpane = attempts >= MAX_SYNC_ATTEMPTS;
+      const opoznienie = BACKOFF_MINUTES[Math.min(attempts - 1, BACKOFF_MINUTES.length - 1)];
+
+      await PatientSubmission.updateOne({ _id: submission._id }, {
+        $set: {
+          'proassistSync.status': wyczerpane ? 'failed' : 'pending',
+          'proassistSync.attempts': attempts,
+          'proassistSync.lastError': String(reason).slice(0, 500),
+          'proassistSync.lastAttemptAt': new Date(),
+          'proassistSync.nextAttemptAt': wyczerpane ? null : new Date(Date.now() + opoznienie * 60 * 1000)
+        }
+      });
+
+      console.error(
+        `ProAssist: wysylka wizyty dla ${submission.orderNumber || submission._id} nieudana ` +
+        `(proba ${attempts}/${MAX_SYNC_ATTEMPTS}): ${reason}`
+      );
+      return { ok: false, reason, attempts, exhausted: wyczerpane };
+    }
+  }
+
+  // Oznaczenie wizyty jako odbytej - wywolywane przy domykaniu zgloszenia przez
+  // lekarza. Niepowodzenie nie moze przerwac domkniecia zgloszenia ani wystawienia
+  // dokumentacji, dlatego konczy sie wpisem w logu, a nie wyjatkiem.
+  async markVisitCompleted(submission) {
+    if (!submission.proassistVisitId) return false;
+    try {
+      await proassistClient.updateVisit(submission.proassistVisitId, { completed: true });
+      return true;
+    } catch (err) {
+      console.error(
+        `ProAssist: nie udalo sie oznaczyc wizyty ${submission.proassistVisitId} jako odbytej:`,
+        err.response?.data || err.message
+      );
+      return false;
+    }
+  }
+
+  async _markSynced(submissionId) {
+    await PatientSubmission.updateOne({ _id: submissionId }, {
+      $set: {
+        'proassistSync.status': 'synced',
+        'proassistSync.lastError': null,
+        'proassistSync.nextAttemptAt': null,
+        'proassistSync.syncedAt': new Date()
+      }
+    });
   }
 
   async createEdmRecord(submission) {
@@ -361,13 +537,14 @@ class ProassistSyncService {
 
     let visitId = submission.proassistVisitId;
     if (!visitId) {
-      visitId = await this.createVisitForSubmission(submission, patientId);
-      if (visitId) {
-        submission.proassistVisitId = visitId;
-        await submission.save();
-      } else {
-        throw new Error('Failed to create visit for patient to attach EDM');
+      // Przez ensureVisit, zeby nieudana proba przy domykaniu zgloszenia takze
+      // trafila do kolejki ponowien zamiast konczyc sie samym wyjatkiem.
+      const wynik = await this.ensureVisit(submission);
+      if (!wynik.ok) {
+        throw new Error(`Failed to create visit for patient to attach EDM: ${wynik.reason}`);
       }
+      visitId = wynik.visitId;
+      submission.proassistVisitId = visitId;
     }
 
     let adminNotes = submission.adminNotes || '';
@@ -393,6 +570,10 @@ class ProassistSyncService {
       descriptiveRecommendations: adminNotes,
       price: ((submission.finalAmount || 0) / 100).toFixed(2).toString()
     };
+
+    // Zgloszenie jest domykane, wiec wizyta faktycznie sie odbyla - dopiero teraz
+    // przestawiamy ja w ProAssist na zrealizowana.
+    await this.markVisitCompleted(submission);
 
     try {
       const edmResult = await proassistClient.createEdmRecord(edmPayload);

@@ -21,4 +21,12 @@ router.get('/transactions-summary', auth, isSalesOrAdmin, patientController.getT
 router.get('/submissions/:id', auth, isDoctorOrAdmin, patientController.getSubmissionById);
 router.put('/submissions/:id/status', auth, isDoctorOrAdmin, patientController.updateSubmissionStatus);
 
+// Reczne ponowienie wysylki wizyty do ProAssist. Dla zgloszen, ktore wyczerpaly
+// automatyczne proby i czekaja na usuniecie przyczyny (np. powiazanie lekarza ze
+// specjalista ProAssist) - po jej usunieciu obsluga nie musi czekac na kolejny
+// przebieg kolejki. Tylko administrator, bo tworzy wpis w dokumentacji medycznej.
+router.post('/submissions/:id/proassist-sync', auth, isAdministrator, patientController.retryProassistSync);
+// Przeglad zaleglosci integracji - co i dlaczego nie trafilo do ProAssist.
+router.get('/proassist/queue', auth, isAdministrator, patientController.getProassistQueue);
+
 module.exports = router;

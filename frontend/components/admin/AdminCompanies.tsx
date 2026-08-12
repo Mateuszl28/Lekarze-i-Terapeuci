@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Building2, Search, ChevronLeft, Users, GitBranch, Receipt, StickyNote, Trash2, Plus, X } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
@@ -29,6 +29,7 @@ type FirmaWiersz = {
   address: string | null;
   contactPerson: string | null;
   isActive: boolean;
+  approved: boolean;
   acquiredBy: Handlowiec;
   liczbaOddzialow: number;
   liczbaLekarzy: number;
@@ -74,6 +75,52 @@ export default function AdminCompanies({ isAdmin }: { isAdmin: boolean }) {
   const [szukaj, setSzukaj] = useState("");
   const [typ, setTyp] = useState("");
   const [wybrana, setWybrana] = useState<string | null>(null);
+
+  const [dodaj, setDodaj] = useState(false);
+  const [zapisywanie, setZapisywanie] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const pustyForm = { name: "", type: "apteka", nip: "", address: "", contactPerson: "", email: "", phone: "", acquiredBy: "" };
+  const [form, setForm] = useState(pustyForm);
+  const [handlowcy, setHandlowcy] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/sales-structure/tree`, { credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => { if (j.success) setHandlowcy((j.data.dyrektorzy || []).flatMap((d: any) => (d.przedstawiciele || []).map((p: any) => ({ id: p.id, name: p.name })))); })
+      .catch(() => {});
+  }, []);
+
+  const zapiszFirme = async (e: React.FormEvent) => {
+    e.preventDefault(); setFormErr(null);
+    if (!form.name.trim() || !form.acquiredBy) { setFormErr("Podaj nazwę i wybierz handlowca (przedstawiciela)."); return; }
+    setZapisywanie(true);
+    try {
+      const res = await fetch(`${API_URL}/api/companies`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+        body: JSON.stringify({ name: form.name, type: form.type, acquiredBy: form.acquiredBy, nip: form.nip || null, address: form.address || null, contactPerson: form.contactPerson || null, email: form.email || null, phone: form.phone || null }),
+      });
+      if (res.ok) {
+        setDodaj(false); setForm(pustyForm); pobierz();
+        setNotice(isAdmin
+          ? "Firma została dodana."
+          : "Zgłoszenie firmy zostało wysłane i oczekuje na zatwierdzenie przez administratora.");
+        setTimeout(() => setNotice(null), 5000);
+      }
+      else { const d = await res.json().catch(() => ({})); setFormErr(d.message || "Nie udało się dodać firmy."); }
+    } catch { setFormErr("Błąd sieci."); } finally { setZapisywanie(false); }
+  };
+
+  const zatwierdz = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`${API_URL}/api/companies/${id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "include",
+        body: JSON.stringify({ approved: true }),
+      });
+      if (res.ok) setFirmy((prev) => prev.map((f) => (f._id === id ? { ...f, approved: true } : f)));
+    } catch { /* pominięte - lista i tak się odświeży przy następnym pobraniu */ }
+  };
 
   const pobierz = useCallback(async () => {
     setLadowanie(true); setBlad(null);
@@ -121,7 +168,50 @@ export default function AdminCompanies({ isAdmin }: { isAdmin: boolean }) {
           {Object.entries(TYPY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         {ladowanie && <div className="w-5 h-5 border-2 border-gray-300 border-t-[#064743] rounded-full animate-spin" />}
+        <button onClick={() => { setFormErr(null); setDodaj(true); }} className="ml-auto px-4 py-2 bg-[#064743] text-white rounded-lg hover:bg-[#1A5D54] text-sm font-medium whitespace-nowrap">+ Dodaj firmę / placówkę</button>
       </div>
+
+      {notice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-3 text-sm flex items-start justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Zamknij komunikat"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+
+      {dodaj && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setDodaj(false)}>
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[88vh] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-gray-900">Dodaj firmę / placówkę</h3>
+              <button onClick={() => setDodaj(false)} className="text-gray-500 hover:text-gray-700 text-xl" aria-label="Zamknij">&times;</button>
+            </div>
+            <form onSubmit={zapiszFirme} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2"><label className="block text-xs font-medium text-gray-500 mb-1">Nazwa</label><input className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="np. Apteka Pod Orłem" /></div>
+                <div><label className="block text-xs font-medium text-gray-500 mb-1">Typ</label>
+                  <select className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                    {Object.entries(TYPY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </div>
+                <div><label className="block text-xs font-medium text-gray-500 mb-1">NIP</label><input className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.nip} onChange={(e) => setForm({ ...form, nip: e.target.value })} /></div>
+                <div className="col-span-2"><label className="block text-xs font-medium text-gray-500 mb-1">Handlowiec (pozyskujący)</label>
+                  <select className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.acquiredBy} onChange={(e) => setForm({ ...form, acquiredBy: e.target.value })}>
+                    <option value="">— wybierz przedstawiciela —</option>
+                    {handlowcy.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                  </select>
+                  {handlowcy.length === 0 && <p className="text-xs text-amber-600 mt-1">Najpierw dodaj przedstawiciela w „Handlowcy / Struktura".</p>}
+                </div>
+                <div className="col-span-2"><label className="block text-xs font-medium text-gray-500 mb-1">Adres</label><input className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
+                <div><label className="block text-xs font-medium text-gray-500 mb-1">Osoba kontaktowa</label><input className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} /></div>
+                <div><label className="block text-xs font-medium text-gray-500 mb-1">Telefon</label><input className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+                <div className="col-span-2"><label className="block text-xs font-medium text-gray-500 mb-1">E-mail</label><input type="email" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-[#064743]" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+              </div>
+              {formErr && <p className="text-sm text-red-600">{formErr}</p>}
+              <button type="submit" disabled={zapisywanie} className="w-full py-2 bg-[#064743] text-white rounded-lg hover:bg-[#1A5D54] text-sm font-medium disabled:opacity-50">{zapisywanie ? "Dodawanie..." : "Dodaj firmę"}</button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {firmy.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -161,11 +251,17 @@ export default function AdminCompanies({ isAdmin }: { isAdmin: boolean }) {
               {firmy.map((f) => (
                 <tr key={f._id} onClick={() => setWybrana(f._id)} className="hover:bg-gray-50 cursor-pointer">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900">{f.name}</div>
+                    <div className="font-medium text-gray-900 flex items-center gap-2">
+                      {f.name}
+                      {f.approved === false && <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold">oczekuje na zatwierdzenie</span>}
+                    </div>
                     <div className="text-xs text-gray-400">
                       {TYPY[f.type] ?? f.type}{f.nip ? ` · NIP ${f.nip}` : ""}
                       {!f.isActive && <span className="ml-2 text-red-500">nieaktywna</span>}
                     </div>
+                    {isAdmin && f.approved === false && (
+                      <button onClick={(e) => zatwierdz(e, f._id)} className="mt-1.5 text-xs px-2.5 py-1 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium">Zatwierdź</button>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-gray-600">{nazwaHandlowca(f.acquiredBy)}</td>
                   <td className="px-4 py-3 text-center text-gray-600">{f.liczbaOddzialow}</td>

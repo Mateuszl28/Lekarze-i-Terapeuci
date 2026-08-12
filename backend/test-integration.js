@@ -10,6 +10,12 @@
 
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'test-key-only-for-local-tests-32b';
 
+// Testy nie wychodza do sieci. Klient ProAssist czyta adres raz, przy zaladowaniu
+// modulu, wiec ustawienie musi byc przed pierwszym require - kierujemy go na
+// zamkniety port, zeby proby wysylki konczyly sie natychmiastowa odmowa polaczenia
+// zamiast zapytaniem do prawdziwego API.
+process.env.PROASSIST_API_URL = 'http://127.0.0.1:1';
+
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
@@ -262,6 +268,74 @@ async function run() {
     const visitId = await proassist.createVisitForSubmission(unpaidSub, 'PATIENT-123');
     check(`wizyta NIE powstaje dla statusu "${st}"`, visitId === null, `zwrocono: ${visitId}`);
   }
+
+  // ------------------------------------------------------------------
+  section('ProAssist - kolejka ponowien');
+
+  // Zgloszenie nieoplacone nie moze trafic do kolejki - nie ma czego wysylac.
+  const nieoplacone = await PatientSubmission.create({ encryptedData: { a: 1 }, paymentStatus: 'pending' });
+  const wynikNieoplacone = await proassist.ensureVisit(nieoplacone);
+  const poNieoplaconym = await PatientSubmission.findById(nieoplacone._id);
+  check('zgloszenie nieoplacone nie trafia do kolejki ProAssist',
+    wynikNieoplacone.ok === false && poNieoplaconym.proassistSync.status === 'not_required',
+    `status=${poNieoplaconym.proassistSync.status}`);
+
+  // Zgloszenie oplacone bez przypisanego lekarza: wysylka sie nie udaje, ale
+  // zgloszenie zostaje w kolejce z zaplanowana kolejna proba - wczesniej w tym
+  // miejscu ginelo bezpowrotnie.
+  const bezLekarza = await PatientSubmission.create({
+    encryptedData: { a: 1 }, paymentStatus: 'paid', finalAmount: 9900
+  });
+  const poprzedniUser = process.env.PROASSIST_USERNAME;
+  const poprzedniKlucz = process.env.PROASSIST_API_KEY;
+  process.env.PROASSIST_USERNAME = 'test';
+  process.env.PROASSIST_API_KEY = 'test';
+
+  const wynikBezLekarza = await proassist.ensureVisit(bezLekarza);
+  const poBezLekarza = await PatientSubmission.findById(bezLekarza._id);
+  check('nieudana wysylka zostawia zgloszenie w kolejce z kolejna proba',
+    wynikBezLekarza.ok === false &&
+    poBezLekarza.proassistSync.status === 'pending' &&
+    poBezLekarza.proassistSync.attempts === 1 &&
+    poBezLekarza.proassistSync.nextAttemptAt instanceof Date,
+    `status=${poBezLekarza.proassistSync.status}, prob=${poBezLekarza.proassistSync.attempts}`);
+  check('przyczyna niepowodzenia jest zapisana przy zgloszeniu',
+    typeof poBezLekarza.proassistSync.lastError === 'string' && poBezLekarza.proassistSync.lastError.length > 0,
+    String(poBezLekarza.proassistSync.lastError));
+
+  // Po wyczerpaniu prob zgloszenie przechodzi w stan wymagajacy reakcji obslugi,
+  // zamiast bez konca odpytywac ProAssist.
+  await PatientSubmission.updateOne({ _id: bezLekarza._id }, { $set: { 'proassistSync.attempts': 7 } });
+  const przedWyczerpaniem = await PatientSubmission.findById(bezLekarza._id);
+  await proassist.ensureVisit(przedWyczerpaniem);
+  const poWyczerpaniu = await PatientSubmission.findById(bezLekarza._id);
+  check('po wyczerpaniu prob zgloszenie czeka na reakcje obslugi',
+    poWyczerpaniu.proassistSync.status === 'failed' && poWyczerpaniu.proassistSync.nextAttemptAt === null,
+    `status=${poWyczerpaniu.proassistSync.status}`);
+
+  // Brak kluczy API to problem srodowiska, nie zgloszenia - proby nie licza sie
+  // do limitu, zeby po ich uzupelnieniu zaleglosci nie byly juz "wyczerpane".
+  delete process.env.PROASSIST_USERNAME;
+  delete process.env.PROASSIST_API_KEY;
+  const bezKluczy = await PatientSubmission.create({ encryptedData: { a: 1 }, paymentStatus: 'paid' });
+  await proassist.ensureVisit(bezKluczy);
+  const poBezKluczy = await PatientSubmission.findById(bezKluczy._id);
+  check('bez kluczy API zgloszenie czeka w kolejce i nie zuzywa prob',
+    poBezKluczy.proassistSync.status === 'pending' && poBezKluczy.proassistSync.attempts === 0,
+    `status=${poBezKluczy.proassistSync.status}, prob=${poBezKluczy.proassistSync.attempts}`);
+  check('brak konfiguracji ProAssist jest wykrywany', proassist.isConfigured() === false);
+
+  // Zgloszenia sprzed wprowadzenia pola proassistSync takze musza trafic do kolejki.
+  const historyczne = await PatientSubmission.create({ encryptedData: { a: 1 }, paymentStatus: 'paid' });
+  await PatientSubmission.updateOne({ _id: historyczne._id }, { $set: { 'proassistSync.status': 'not_required' } });
+  await require('./services/proassistRetryService').uzupelnijStanyHistoryczne();
+  const poBackfillu = await PatientSubmission.findById(historyczne._id);
+  check('zalegle zgloszenia sprzed zmiany sa wciagane do kolejki',
+    poBackfillu.proassistSync.status === 'pending',
+    `status=${poBackfillu.proassistSync.status}`);
+
+  if (poprzedniUser) process.env.PROASSIST_USERNAME = poprzedniUser;
+  if (poprzedniKlucz) process.env.PROASSIST_API_KEY = poprzedniKlucz;
 
   // ------------------------------------------------------------------
   section('Szyfrowanie danych pacjenta');
