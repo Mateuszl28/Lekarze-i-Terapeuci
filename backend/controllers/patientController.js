@@ -202,7 +202,14 @@ exports.createSubmission = async (req, res) => {
     await submission.save();
 
     let payment = null;
-    if (paymentGateway.isConfigured()) {
+    if (amountInGroszy <= 0) {
+      // Kod rabatowy pokrywa cala kwote - nie ma czego zaklada w bramce (PayU
+      // odrzuca zamowienia na 0 zl bledem, ktory wczesniej wywracal cale
+      // zgloszenie 500-tka). Zgloszenie jest od razu oplacone.
+      submission.paymentStatus = 'paid';
+      submission.paidAt = new Date();
+      await submission.save();
+    } else if (paymentGateway.isConfigured()) {
       const checkout = await paymentGateway.createCheckout({
         submission,
         amount: amountInGroszy,
@@ -394,7 +401,13 @@ exports.createMedicalLeaveSubmission = async (req, res) => {
     await submission.save();
 
     let payment = null;
-    if (paymentGateway.isConfigured()) {
+    if (amountInGroszy <= 0) {
+      // Jak w createSubmission: kod rabatowy na 100% nie ma czego zaklada
+      // w bramce (PayU odrzuca zamowienia na 0 zl).
+      submission.paymentStatus = 'paid';
+      submission.paidAt = new Date();
+      await submission.save();
+    } else if (paymentGateway.isConfigured()) {
       const checkout = await paymentGateway.createCheckout({
         submission,
         amount: amountInGroszy,
