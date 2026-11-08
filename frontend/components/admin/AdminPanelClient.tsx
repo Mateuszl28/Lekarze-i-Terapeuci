@@ -128,8 +128,8 @@ export default function AdminPanelClient({ currentUser, stats }: AdminPanelClien
   const isSales = currentUser.role === "sales";
   const canSeeSales = isAdmin || isSales;
 
-  type TabId = "dashboard" | "all" | "transactions" | "mine" | "pool" | "doctors" | "discounts" | "influencerzy" | "companies" | "structure" | "prowizje" | "jednostki" | "users" | "umowy" | "ustawienia" | "activity";
-  const TABS: TabId[] = ["dashboard", "all", "transactions", "mine", "pool", "doctors", "discounts", "influencerzy", "companies", "structure", "prowizje", "jednostki", "users", "umowy", "ustawienia", "activity"];
+  type TabId = "dashboard" | "all" | "transactions" | "mine" | "pool" | "doctors" | "discounts" | "proassist" | "influencerzy" | "companies" | "structure" | "prowizje" | "jednostki" | "users" | "umowy" | "ustawienia" | "activity";
+  const TABS: TabId[] = ["dashboard", "all", "transactions", "mine", "pool", "doctors", "discounts", "proassist", "influencerzy", "companies", "structure", "prowizje", "jednostki", "users", "umowy", "ustawienia", "activity"];
 
   // Zakladke mozna wskazac w adresie (?tab=transactions), dzieki czemu da sie
   // zapisac link prowadzacy wprost do transakcji albo kodow rabatowych.

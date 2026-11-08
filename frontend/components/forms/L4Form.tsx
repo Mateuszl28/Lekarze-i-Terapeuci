@@ -63,8 +63,9 @@ export function L4Form() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    
+    // Zlapane od razu - po pierwszym `await` e.currentTarget jest juz null.
+    const formEl = e.currentTarget as HTMLFormElement;
+
     const newErrors: Record<string, string> = {};
     
     
@@ -148,7 +149,6 @@ export function L4Form() {
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       
-      const formEl = e.currentTarget as HTMLFormElement;
       formEl.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -180,7 +180,6 @@ export function L4Form() {
       const data = await res.json();
       if (!res.ok || data.success === false) {
         setErrors({ submit: data.message || "Wystąpił błąd podczas wysyłania zgłoszenia." });
-        const formEl = e.currentTarget as HTMLFormElement;
         formEl.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
@@ -189,7 +188,6 @@ export function L4Form() {
     } catch (err) {
       console.error(err);
       setErrors({ submit: "Błąd połączenia z serwerem. Spróbuj ponownie później." });
-      const formEl = e.currentTarget as HTMLFormElement;
       formEl.scrollIntoView({ behavior: "smooth", block: "start" });
     }
     finally { setLoading(false); }
